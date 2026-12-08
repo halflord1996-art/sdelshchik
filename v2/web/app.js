@@ -1,6 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import {directions,listDirections,kindKey} from './directions.js';
 import {needsSession,sessionRetry} from './session-retry.js';
+import {entryPriceKey,lookupRate,parseRate,priceText,publicKind,rateKey} from './ledger.js';
 const $=id=>document.getElementById(id);
 const show=(id,yes)=>($(id).hidden=!yes);
 const msg=s=>($('status').textContent=s);
@@ -36,6 +37,7 @@ function cards(client){
  $('catalog-results').replaceChildren(...ids.map(make));show('no-directions',ids.length===0);
 }
 let currentPanel='home',activeDirection=null,recentRequest=0;
+let fetchedRates={},rateRequest=0,historyRequest=0,showLocalHistory=false;
 const guestKey='sdelshchik-v2-personal-v1';
 let guest=null,guestReadable=true,loginRequested=false,viewReady=false,lastActorId=null;
 function readGuest(){
@@ -66,7 +68,7 @@ function openDirection(id,client){
  }
  const d=directions[id];activeDirection=id;lastChoice=id;cards(client);closeCatalog();$('work-title').textContent=d.title;
  $('work-kind').replaceChildren(...d.kinds.map(x=>new Option(x,x)));
- $('work-qty').value='';panel('work',true);recent(client).catch(()=>msg('Не удалось загрузить записи.'));
+ $('work-qty').value='1';panel('work',true);preparePrices(client,'work');recent(client).catch(()=>msg('Не удалось загрузить записи.'));
 }
 function closeCatalog(){catalogOpen=false;show('catalog',false);$('toggle-catalog').setAttribute('aria-expanded','false');$('toggle-catalog').textContent='+ Добавить направление';$('direction-search').value='';}
 function paintAccess(){
@@ -85,13 +87,15 @@ function paintAccess(){
 
 function panel(which,focus=false){
  currentPanel=which;
- for(const p of ['home','work','crew'])show(p+'-panel',p===which);
+ for(const p of ['home','work','crew','history','rates'])show(p+'-panel',p===which);
  show('profile-panel',which==='profile'&&!!actor);
  show('local-profile',which==='profile'&&isGuest());
  if(!actor)show('join-form',true);show('crew-login-box',!actor);show('crew-account-controls',!!actor&&!actor.is_anonymous);show('master-login',!actor);markDirections();
  show('signout',!!actor&&!actor.is_anonymous);show('device-local-export',!!actor&&!!guest);
  show('go-profile',which!=='profile'&&(!!actor||!!guest));
- show('go-home',which!=='home');$('go-home').textContent=(!actor&&!guest)?'Назад':'Все направления';
+ show('workspace-tabs',!!actor||!!guest);
+ for(const id of ['home','work','history','rates']) $('tab-'+id).setAttribute('aria-current',which===id?'page':'false');
+ show('go-home',which==='crew');$('go-home').textContent=(!actor&&!guest)?'Назад':'Все направления';
  if(focus){const h=$(which==='profile'&&isGuest()?'local-profile':which+'-panel').querySelector('h2');h.tabIndex=-1;h.focus();}
 }
 function localToday(){
@@ -113,6 +117,109 @@ async function recent(client){
  list.replaceChildren(...rows.map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));
 }
 
+function ratesMap(){return isGuest()?(guest.rates??{}):fetchedRates;}
+function chosenRate(id,kind){return lookupRate(ratesMap(),id,kind);}
+function estimate(){
+ const raw=$('work-rate').value, price=parseRate(raw), qty=$('work-qty').valueAsNumber;
+ $('work-total').textContent=Number.isSafeInteger(price)&&Number.isInteger(qty)&&qty>0&&qty<=100000?priceText(price*qty):'—';
+}
+function priceCards(fromRate=false){
+ const id=activeDirection;if(!id)return;
+ const kind=$('work-kind').value;
+ if(!fromRate){
+  const k=chosenRate(id,kind);$('work-rate').value=k===null?'':String(k/100);
+ }
+ const $el=$('work-tiles');
+ if($el.children.length===directions[id].kinds.length&&$el.dataset.currentDirection===id){
+  for(const b of $el.children){
+   b.classList.toggle('recent-choice',b.dataset.kind===kind);
+   b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
+   b.lastChild.textContent=priceText(chosenRate(id,b.dataset.kind));
+  }
+ }else{
+  $el.dataset.currentDirection=id;
+  $el.replaceChildren(...directions[id].kinds.map(item=>{
+   const b=document.createElement('button'), title=document.createElement('span'), price=document.createElement('small');
+   b.type='button';b.dataset.kind=item;title.textContent=publicKind(item);price.textContent=priceText(chosenRate(id,item));
+   b.setAttribute('aria-pressed',String(item===kind));b.classList.toggle('recent-choice',item===kind);
+   b.append(title,price);b.onclick=()=>{$('work-kind').value=item;priceCards();};return b;
+  }));
+ }
+ estimate();
+}
+async function rememberRate(client,id,kind,rate){
+ const key=rateKey(id,kind);
+ if(!Number.isSafeInteger(rate))throw Error('Укажи цену в рублях. Пустая цена не сохраняется.');
+ if(isGuest()){saveGuest({...guest,rates:{...(guest.rates??{}),[key]:rate}});return;}
+ const owner=actor?.id;if(!owner)error();
+ const r=await runWithSession(owner,()=>client.from('personal_finance').upsert({owner_id:owner,item_key:key,amount_kopecks:rate}));
+ if(r.error)throw Error('Не удалось сохранить расценку.');
+ if(actor?.id===owner)fetchedRates[key]=rate;
+}
+function renderRatesList(client,id){
+ $('rates-list').replaceChildren(...directions[id].kinds.map(item=>{
+  const form=document.createElement('form'),label=document.createElement('label'),input=document.createElement('input'),b=document.createElement('button');
+  form.className='rate-row';label.textContent=publicKind(item)+' · ₽';input.inputMode='decimal';input.placeholder='Не задана';input.required=true;
+  const known=chosenRate(id,item);input.value=known===null?'':String(known/100);
+  label.append(input);b.textContent='Сохранить';form.append(label,b);
+  form.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{await rememberRate(client,id,item,parseRate(input.value));msg('Расценка сохранена.');}catch(e){msg(e.message);}finally{b.disabled=false;}};
+  return form;
+ }));
+}
+async function preparePrices(client,which){
+ const id=which==='work'?activeDirection:$('rates-direction').value;
+ const gen=++rateRequest, owner=actor?.id;
+ if(!id)return;
+ if(which==='work')priceCards();
+ else{if(owner)$('rates-list').textContent='Загружаю расценки…';else renderRatesList(client,id);}
+ if(!owner)return;
+ // Do not replace numbers typed while the private rate list was loading.
+ const kind=$('work-kind').value, previous=$('work-rate').value;
+ try{
+  const keys=directions[id].kinds.map(k=>rateKey(id,k));
+  const r=await runWithSession(owner,()=>client.from('personal_finance').select('item_key,amount_kopecks').eq('owner_id',owner).in('item_key',keys));
+  if(gen!==rateRequest||owner!==actor?.id||currentPanel!==which)return;
+  if(r.error)throw Error();
+  for(const f of r.data)fetchedRates[f.item_key]=Number(f.amount_kopecks);
+  if(which==='work')priceCards(kind!==$('work-kind').value||previous!==$('work-rate').value);
+  else renderRatesList(client,id);
+ }catch{if(gen===rateRequest&&currentPanel===which){if(which==='rates')$('rates-list').textContent='Не удалось загрузить расценки.';else msg('Личные расценки не загрузились. Проверь цену перед сохранением.');}}
+}
+async function historyView(client){
+ const g=++historyRequest,owner=actor?.id,local=!owner||showLocalHistory;
+ const target=$('history-list');
+ show('history-switch',!!owner&&!!guest?.entries.length);
+ $('history-switch').textContent=local?'Записи аккаунта':'Записи на этом телефоне';
+ $('history-source').textContent=local?'Личный журнал на этом телефоне':'Личный журнал аккаунта · последние 50 работ';
+ target.textContent='Загружаю историю…';
+ try{
+  let rows, prices={};
+  if(local)rows=[...(guest?.entries??[])].reverse();
+  else{
+   const r=await runWithSession(owner,()=>client.from('work_entries').select('id,kind,quantity,work_date').eq('owner_id',owner).order('work_date',{ascending:false}).order('created_at',{ascending:false}).limit(50));
+   if(r.error)throw Error();rows=r.data;
+   if(rows.length){
+    const rates=await runWithSession(owner,()=>client.from('personal_finance').select('item_key,amount_kopecks').eq('owner_id',owner).in('item_key',rows.map(x=>entryPriceKey(x.id))));
+    if(rates.error)$('history-source').textContent='Личный журнал аккаунта · цены не загрузились';
+    else prices=Object.fromEntries(rates.data.map(x=>[x.item_key,Number(x.amount_kopecks)]));
+   }
+  }
+  if(g!==historyRequest||owner!==actor?.id||currentPanel!=='history')return;
+  if(!rows.length){target.textContent='Пока нет записей. Сохрани первую работу, и она появится здесь.';return;}
+  const sections=new Map();
+  for(const row of rows){
+   if(!sections.has(row.work_date)){const group=document.createElement('div'),heading=document.createElement('h3');
+    heading.textContent=row.work_date.split('-').reverse().join('.');group.className='history-day';group.append(heading);sections.set(row.work_date,group);}
+   const line=document.createElement('div'),work=document.createElement('strong'),sum=document.createElement('small');
+   line.className='history-row';work.textContent=publicKind(row.kind)+' × '+row.quantity;
+   const rate=local?row.unit_price_kopecks:prices[entryPriceKey(row.id)];
+   sum.textContent=Number.isSafeInteger(rate)?priceText(rate*row.quantity)+' · '+priceText(rate)+' за ед.':'Без сохранённой расценки';
+   line.append(work,sum);sections.get(row.work_date).append(line);
+  }
+  target.replaceChildren(...sections.values());
+ }catch{if(g===historyRequest)target.textContent='История не загрузилась. Попробуй открыть её ещё раз.';}
+}
+
 function error(){throw Error('Не удалось выполнить действие. Проверь данные и подключение.');}
 async function render(client){
  const g=++renderGeneration;
@@ -123,7 +230,7 @@ async function render(client){
  if(g!==renderGeneration)return;
  if(deviceCrew?.error){msg('Не удалось проверить бригаду. Попробуй обновить страницу.');return;}
  actor=deviceCrew&&!deviceCrew.data?.length?null:user;viewReady=true;
- if(actor?.id&&actor.id!==lastActorId){currentPanel=returnToCrew||actor.is_anonymous&&currentPanel==='crew'?'crew':'home';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
+ if(actor?.id&&actor.id!==lastActorId){fetchedRates={};showLocalHistory=false;currentPanel=returnToCrew||actor.is_anonymous&&currentPanel==='crew'?'crew':'home';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
  lastActorId=actor?.id??null;cards(client);paintAccess();
  if(!actor||recovery)return;
  $('identity').textContent=actor.is_anonymous?'Вход по коду на этом устройстве. Восстановление на другом телефоне пока не настроено.':actor.email;
@@ -156,6 +263,21 @@ else{
  }
  $('start-join').onclick=()=>{msg('');currentPanel='crew';paintAccess();panel('crew',true);};
  $('go-home').onclick=()=>{msg('');currentPanel='home';paintAccess();if(actor||guest)panel('home',true);};
+ const goWork=()=>{msg('');const mine=isGuest()?guest.direction:cloudChoices[0];openDirection(activeDirection??mine??'doors',client);};
+ $('home-add-work').onclick=$('tab-work').onclick=goWork;
+ $('tab-home').onclick=()=>{msg('');panel('home',true);};
+ const goHistory=()=>{msg('');showLocalHistory=false;panel('history',true);historyView(client);};
+ $('tab-history').onclick=$('work-history').onclick=goHistory;
+ $('history-switch').onclick=()=>{showLocalHistory=!showLocalHistory;historyView(client);};
+ $('rates-direction').append(...listDirections('',true).map(id=>new Option(directions[id].title,id)));
+ $('tab-rates').onclick=()=>{msg('');$('rates-direction').value=activeDirection??(isGuest()?guest.direction:cloudChoices[0])??'doors';panel('rates',true);preparePrices(client,'rates');};
+ $('rates-direction').onchange=()=>preparePrices(client,'rates');
+ $('work-kind').onchange=()=>priceCards();
+ $('work-qty').oninput=$('work-rate').oninput=estimate;
+ for(const [id,delta] of [['qty-minus',-1],['qty-plus',1]])$(id).onclick=()=>{$('work-qty').value=String(Math.max(1,Math.min(100000,($('work-qty').valueAsNumber||0)+delta)));estimate();};
+ $('save-work-rate').onclick=async ()=>{const id=activeDirection,kind=$('work-kind').value,button=$('save-work-rate');if(!id||!kind)return;
+  button.disabled=true;try{await rememberRate(client,id,kind,parseRate($('work-rate').value));if(activeDirection===id)priceCards(true);msg('Расценка сохранена.');}catch(e){msg(e.message);}finally{button.disabled=false;}
+ };
  const oldGoCrew=$('go-crew').onclick;
  $('go-crew').onclick=()=>{if(!$('join-name').value&&guest)$('join-name').value=guest.name;oldGoCrew();};
  const askLogin=e=>{msg('');returnToCrew=e?.currentTarget?.id==='crew-login';loginRequested=true;paintAccess();$('email').focus();};
@@ -174,23 +296,29 @@ else{
  };
  form('work-form',async ()=>{
   if((!actor&&!isGuest())||!activeDirection)return;
-  const kind=$('work-kind').value, quantity=$('work-qty').valueAsNumber, source=activeDirection;
+  const kind=$('work-kind').value, quantity=$('work-qty').valueAsNumber, source=activeDirection,rate=parseRate($('work-rate').value);
+  if(Number.isNaN(rate))throw Error('Проверь цену: укажи рубли и до двух знаков после запятой.');
   if(!directions[source].kinds.includes(kind)||!Number.isInteger(quantity)||quantity<1||quantity>100000)throw Error('Проверь вид работы и количество.');
   if(isGuest()){
-   saveGuest({...guest,entries:[...guest.entries,{id:crypto.randomUUID(),direction:source,kind,quantity,work_date:localToday()}]});
-   $('work-qty').value='';await recent(client);msg('Работа сохранена на этом телефоне.');return;
+   saveGuest({...guest,entries:[...guest.entries,{id:crypto.randomUUID(),direction:source,kind,quantity,work_date:localToday(),unit_price_kopecks:rate}]});
+   $('work-qty').value='1';estimate();await recent(client);msg('Работа сохранена. Смотри в «Истории».');return;
   }
   const owner=actor.id;
   const entry={p_object:null,p_kind:kindKey(source,kind),p_quantity:quantity,p_note:'',p_day:localToday()};
   const result=await runWithSession(owner,()=>client.rpc('add_work_entry',entry));
   if(needsSession(result))throw Error('Срок входа истёк. Запись не отправлена. Обнови страницу, чтобы восстановить вход.');
   if(result.error)throw Error('Сохранение не подтверждено. Проверь последние записи перед повтором.');
-  if(activeDirection===source&&currentPanel==='work'){$('work-qty').value='';await recent(client);}
-  msg('Работа сохранена в личном журнале.');
+  let priceSaved=true;
+  if(Number.isSafeInteger(rate)&&actor?.id===owner){
+   try{const p=await runWithSession(owner,()=>client.from('personal_finance').upsert({owner_id:owner,item_key:entryPriceKey(result.data),amount_kopecks:rate}));priceSaved=!p.error;}catch{priceSaved=false;}
+  }
+  if(activeDirection===source&&currentPanel==='work'){$('work-qty').value='1';estimate();await recent(client);}
+  if(currentPanel==='history')historyView(client);
+  msg(priceSaved?'Работа сохранена. Смотри в «Истории».':'Работа сохранена, но цену записать не удалось. Не добавляй работу повторно.');
  });
  client.auth.onAuthStateChange(event=>{
   if(event==='PASSWORD_RECOVERY')recovery=true;
-  if(event==='SIGNED_OUT'){returnToCrew=false;lastChoice=null;cloudChoices=[];closeCatalog();$('go-crew').textContent='Вступить по коду';recovery=false;loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
+  if(event==='SIGNED_OUT'){returnToCrew=false;lastChoice=null;cloudChoices=[];fetchedRates={};rateRequest++;historyRequest++;closeCatalog();$('go-crew').textContent='Вступить по коду';recovery=false;loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
   setTimeout(()=>render(client).catch(()=>msg('Не удалось проверить вход.')),0);
  });
  form('auth-form',async e=>{
