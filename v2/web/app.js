@@ -1,17 +1,38 @@
 import {createClient} from '@supabase/supabase-js';
+import {directions,listDirections,kindKey} from './directions.js';
 const $=id=>document.getElementById(id);
 const show=(id,yes)=>($(id).hidden=!yes);
 const msg=s=>($('status').textContent=s);
 const url=import.meta.env.VITE_SUPABASE_URL, key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const callback=location.origin+location.pathname;
 let actor=null, recovery=false, renderGeneration=0;
-const directions={
- doors:{title:'Монтаж дверей',kinds:['Установка дверей','Запенивание дверей','Установка ручек','Обмотка дверей','Монтаж планок']},
- electric:{title:'Электромонтаж',kinds:['Установка розеток','Установка выключателей','Прокладка кабеля']},
- plumbing:{title:'Сантехника',kinds:['Установка смесителей','Монтаж труб','Установка сантехники']},
- tile:{title:'Плитка',kinds:['Укладка плитки, м²','Затирка швов, м²']},
- painting:{title:'Малярные работы',kinds:['Покраска, м²','Шпаклёвка, м²','Грунтовка, м²','Штукатурка, м²']}
+const iconPaths={
+ door:'M4 21h16M7 21V4h10v17M14 12h.01',
+ bolt:'m13 2-8 12h6l-1 8 9-12h-6z',
+ brush:'m14 6 4-4 4 4-4 4M14 6l4 4-7 7-4-4zM7 13c-4 0-5 3-5 7 4 0 7-1 7-5',
+ grid:'M3 3h18v18H3zM12 3v18M3 12h18',
+ drop:'M12 2C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-13zM8 16a4 4 0 0 0 4 3',
+ roof:'m3 11 9-7 9 7M5 10v10h14V10M10 20v-6h4v6',
+ tool:'m14 6 4 4M3 21l9-9M9 5l4-3 8 8-3 4z',
+ box:'m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',
+ fan:'M12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM10 10C3 8 5 3 8 3c3 0 4 3 4 5m2 2c5-4 9 0 7 3-1 2-4 3-7-1m-2 0c3 7-2 9-5 7-3-2-2-5 3-7'
 };
+function icon(id){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('direction-icon');p.setAttribute('d',iconPaths[id]??iconPaths.tool);svg.append(p);return svg;}
+let catalogOpen=false, returnToCrew=false, lastChoice=null, cloudChoices=[];
+const cleanChoices=ids=>Array.isArray(ids)?[...new Set(ids.filter(id=>typeof id==='string'&&Object.hasOwn(directions,id)))]:[];
+const menuKey=id=>'sdelshchik-v2-menu:'+id;
+function readCloudChoices(id){try{return cleanChoices(JSON.parse(localStorage.getItem(menuKey(id))));}catch{return [];}}
+
+function cards(client){
+ const latest=isGuest()?guest.direction:lastChoice;
+ const make=id=>{const d=directions[id],b=document.createElement('button');b.type='button';b.dataset.direction=id;
+ const label=document.createElement('span');label.textContent=d.title;b.append(icon(d.icon),label);
+ b.classList.toggle('recent-choice',id===latest);b.onclick=()=>{msg('');openDirection(id,client);};return b;};
+ const pinned=isGuest()?cleanChoices(guest.pinnedDirections??[guest.direction]):cloudChoices;
+ $('directions').replaceChildren(...(pinned.length?pinned:listDirections('',false,latest)).map(make));
+ const ids=listDirections($('direction-search').value,true);
+ $('catalog-results').replaceChildren(...ids.map(make));show('no-directions',ids.length===0);
+}
 let currentPanel='home',activeDirection=null,recentRequest=0;
 const guestKey='sdelshchik-v2-personal-v1';
 let guest=null,guestReadable=true,loginRequested=false,viewReady=false,lastActorId=null;
@@ -32,11 +53,20 @@ function markDirections(){
 }
 function openDirection(id,client){
  if(!Object.hasOwn(directions,id))return;
- if(isGuest()&&guest.direction!==id){try{saveGuest({...guest,direction:id});}catch{msg('Не получилось запомнить направление. Работу всё равно можно открыть.');}}
- const d=directions[id];activeDirection=id;$('work-title').textContent=d.title;
+ if(isGuest()){
+  const pinned=cleanChoices(guest.pinnedDirections??[guest.direction]);
+  if(guest.direction!==id||!pinned.includes(id)){
+   try{saveGuest({...guest,direction:id,pinnedDirections:cleanChoices([...pinned,id])});}
+   catch{msg('Не получилось запомнить направление. Работу всё равно можно открыть.');}
+  }
+ }else if(actor&&!cloudChoices.includes(id)){
+  cloudChoices=[...cloudChoices,id];try{localStorage.setItem(menuKey(actor.id),JSON.stringify(cloudChoices));}catch{/* this layout can remain session-only */}
+ }
+ const d=directions[id];activeDirection=id;lastChoice=id;cards(client);closeCatalog();$('work-title').textContent=d.title;
  $('work-kind').replaceChildren(...d.kinds.map(x=>new Option(x,x)));
  $('work-qty').value='';panel('work',true);recent(client).catch(()=>msg('Не удалось загрузить записи.'));
 }
+function closeCatalog(){catalogOpen=false;show('catalog',false);$('toggle-catalog').setAttribute('aria-expanded','false');$('toggle-catalog').textContent='+ Добавить направление';$('direction-search').value='';}
 function paintAccess(){
  const local=!actor&&!loginRequested&&!!guest;
  show('guest-start',viewReady&&!actor&&!guest&&!loginRequested&&!recovery);
@@ -55,7 +85,7 @@ function panel(which,focus=false){
  for(const p of ['home','work','crew'])show(p+'-panel',p===which);
  show('profile-panel',which==='profile'&&!!actor);
  show('local-profile',which==='profile'&&isGuest());
- show('crew-login-box',!actor);show('crew-account-controls',!!actor);markDirections();
+ show('crew-login-box',!actor);show('crew-account-controls',!!actor);show('master-login',!actor);markDirections();
  show('go-home',which!=='home'); show('go-profile',which!=='profile');
  if(focus){const h=$(which==='profile'&&isGuest()?'local-profile':which+'-panel').querySelector('h2');h.tabIndex=-1;h.focus();}
 }
@@ -72,9 +102,9 @@ async function recent(client){
   return;
  }
  if(!owner)return;
- const r=await client.from('work_entries').select('kind,quantity,work_date').eq('owner_id',owner).is('object_id',null).in('kind',directions[current].kinds).order('work_date',{ascending:false}).order('created_at',{ascending:false}).limit(5);
+ const r=await client.from('work_entries').select('kind,quantity,work_date').eq('owner_id',owner).is('object_id',null).in('kind',directions[current].kinds.map(k=>kindKey(current,k))).order('work_date',{ascending:false}).order('created_at',{ascending:false}).limit(5);
  if(ticket!==recentRequest||actor?.id!==owner||activeDirection!==current||currentPanel!=='work')return;
- const rows=r.error?['Не удалось загрузить записи.']:r.data.length?r.data.map(x=>x.kind+' · '+x.quantity+' · '+x.work_date):['Записей пока нет.'];
+ const rows=r.error?['Не удалось загрузить записи.']:r.data.length?r.data.map(x=>(directions[current].kinds.find(k=>kindKey(current,k)===x.kind)??x.kind)+' · '+x.quantity+' · '+x.work_date):['Записей пока нет.'];
  list.replaceChildren(...rows.map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));
 }
 
@@ -83,8 +113,8 @@ async function render(client){
  const g=++renderGeneration;
  const {data}=await client.auth.getSession();if(g!==renderGeneration)return;
  actor=data.session?.user??null;viewReady=true;
- if(actor?.id&&actor.id!==lastActorId){currentPanel='home';activeDirection=null;loginRequested=false;}
- lastActorId=actor?.id??null;paintAccess();
+ if(actor?.id&&actor.id!==lastActorId){currentPanel=returnToCrew?'crew':'home';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
+ lastActorId=actor?.id??null;cards(client);paintAccess();
  if(!actor||recovery)return;
  $('identity').textContent=actor.email;
  $('display-name').value='';$('crews').textContent='';$('lead-crews').replaceChildren();show('invite-form',false);
@@ -97,6 +127,7 @@ async function render(client){
  const rows=crew.data.filter(x=>x.crews);
  $('crews').textContent=rows.length?rows.map(x=>x.crews.name+' · '+({master:'мастер',assistant:'помощник',lead:'руководитель'})[x.role]).join(', '):'Самостоятельный режим';
  $('crew-summary').textContent=rows.length?rows.map(x=>x.crews.name).join(', '):'Есть приглашение? Введи код в разделе «Бригада».';
+ $('crew-membership').textContent=rows.length?'Ты в бригаде: '+rows.map(x=>x.crews.name).join(', '):'';show('crew-membership',rows.length>0);$('go-crew').textContent=rows.length?'Бригада и коды':'Вступить по коду';
  const leads=rows.filter(x=>x.role==='lead');
  $('lead-crews').replaceChildren(...leads.map(x=>new Option(x.crews.name,x.crews.id)));show('invite-form',leads.length>0);
 }
@@ -105,23 +136,21 @@ if(!url||!key){msg('Тестовое подключение не настрое�
 else{
  const client=createClient(url,key,{auth:{flowType:'pkce'}});
  guest=readGuest();if(!guestReadable)msg('Не удалось прочитать локальные данные. Не очищай данные сайта.');
- $('guest-direction').append(...Object.entries(directions).map(([id,d])=>new Option(d.title,id)));
- for(const [id,d] of Object.entries(directions)){
-  const b=document.createElement('button');b.type='button';b.textContent=d.title;b.dataset.direction=id;
-  b.onclick=()=>{msg('');openDirection(id,client);};
-  $('directions').append(b);
- }
+ $('guest-direction').append(...listDirections('',true).map(id=>new Option(directions[id].title,id)));
+ cards(client);
+ $('toggle-catalog').onclick=()=>{if(catalogOpen){closeCatalog();return;}catalogOpen=true;show('catalog',true);$('toggle-catalog').setAttribute('aria-expanded','true');$('toggle-catalog').textContent='Скрыть каталог';cards(client);};
+ $('direction-search').oninput=()=>{const ids=listDirections($('direction-search').value,true);const target=$('catalog-results');const buttons=[...target.children];if(buttons.length===Object.keys(directions).length){for(const b of buttons)b.hidden=!ids.includes(b.dataset.direction);show('no-directions',ids.length===0);}else cards(client);};
  for(const [button,p] of [['go-home','home'],['go-crew','crew'],['go-profile','profile']]){
   $(button).onclick=()=>{msg('');panel(p,true);};
  }
- const askLogin=()=>{msg('');loginRequested=true;paintAccess();$('email').focus();};
- for(const id of ['start-login','crew-login','profile-login'])$(id).onclick=askLogin;
- $('cancel-login').onclick=()=>{msg('');loginRequested=false;paintAccess();};
+ const askLogin=e=>{msg('');returnToCrew=e?.currentTarget?.id==='crew-login';loginRequested=true;paintAccess();$('email').focus();};
+ for(const id of ['start-login','crew-login','profile-login','master-login'])$(id).onclick=askLogin;
+ $('cancel-login').onclick=()=>{msg('');loginRequested=false;returnToCrew=false;paintAccess();};
  form('guest-form',async ()=>{
   const name=$('guest-name').value.trim(), id=$('guest-direction').value;
   if(!name||name.length>80||!Object.hasOwn(directions,id))throw Error('Введи имя и выбери направление.');
   if(guest)throw Error('Личный профиль уже есть на этом телефоне.');
-  saveGuest({schema:'sdelshchik-v2-personal-v1',name,direction:id,entries:[]});paintAccess();openDirection(id,client);
+  saveGuest({schema:'sdelshchik-v2-personal-v1',name,direction:id,pinnedDirections:[id],entries:[]});paintAccess();openDirection(id,client);
  });
  $('guest-export').onclick=()=>{
   if(!isGuest())return;
@@ -136,14 +165,14 @@ else{
    saveGuest({...guest,entries:[...guest.entries,{id:crypto.randomUUID(),direction:source,kind,quantity,work_date:localToday()}]});
    $('work-qty').value='';await recent(client);msg('Работа сохранена на этом телефоне.');return;
   }
-  const result=await client.rpc('add_work_entry',{p_object:null,p_kind:kind,p_quantity:quantity,p_note:'',p_day:localToday()});
+  const result=await client.rpc('add_work_entry',{p_object:null,p_kind:kindKey(source,kind),p_quantity:quantity,p_note:'',p_day:localToday()});
   if(result.error)throw Error('Сохранение не подтверждено. Проверь последние записи перед повтором.');
   if(activeDirection===source&&currentPanel==='work'){$('work-qty').value='';await recent(client);}
   msg('Работа сохранена в личном журнале.');
  });
  client.auth.onAuthStateChange(event=>{
   if(event==='PASSWORD_RECOVERY')recovery=true;
-  if(event==='SIGNED_OUT'){recovery=false;loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
+  if(event==='SIGNED_OUT'){returnToCrew=false;lastChoice=null;cloudChoices=[];closeCatalog();$('go-crew').textContent='Вступить по коду';recovery=false;loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
   setTimeout(()=>render(client).catch(()=>msg('Не удалось проверить вход.')),0);
  });
  form('auth-form',async e=>{
@@ -163,5 +192,6 @@ else{
  form('crew-form',async ()=>{const r=await client.rpc('create_crew',{p_name:$('crew-name').value});if(r.error)error();$('crew-name').value='';await render(client);msg('Бригада создана.');});
  form('join-form',async ()=>{const r=await client.rpc('accept_crew_invite',{p_token:$('invite-code').value.trim()});if(r.error)throw Error('Код недействителен, истёк или выдан на другую подтверждённую почту.');$('invite-code').value='';await render(client);msg('Ты в бригаде.');});
  form('invite-form',async ()=>{show('code-label',false);$('created-code').value='';const r=await client.rpc('invite_crew_member',{p_crew:$('lead-crews').value,p_email:$('invite-email').value,p_role:$('invite-role').value});if(r.error)error();$('created-code').value=r.data;show('code-label',true);msg('Код действует 72 часа. Передай только приглашённому.');});
+ $('copy-code').onclick=async ()=>{const input=$('created-code');try{await navigator.clipboard.writeText(input.value);msg('Код скопирован.');}catch{input.focus();input.select();input.setSelectionRange(0,input.value.length);msg('Код выделен. Скопируй его вручную.');}};
  $('signout').onclick=async ()=>{const r=await client.auth.signOut();msg(r.error?'Не удалось выйти. Попробуй ещё раз.':'');};
 }
