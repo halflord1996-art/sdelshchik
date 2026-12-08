@@ -5,6 +5,33 @@ const msg=s=>($('status').textContent=s);
 const url=import.meta.env.VITE_SUPABASE_URL, key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const callback=location.origin+location.pathname;
 let actor=null, recovery=false, renderGeneration=0;
+const directions={
+ doors:{title:'Монтаж дверей',kinds:['Установка дверей','Запенивание дверей','Установка ручек','Обмотка дверей','Монтаж планок']},
+ electric:{title:'Электромонтаж',kinds:['Установка розеток','Установка выключателей','Прокладка кабеля']},
+ plumbing:{title:'Сантехника',kinds:['Установка смесителей','Монтаж труб','Установка сантехники']},
+ tile:{title:'Плитка',kinds:['Укладка плитки, м²','Затирка швов, м²']},
+ painting:{title:'Малярные работы',kinds:['Покраска, м²','Шпаклёвка, м²','Грунтовка, м²','Штукатурка, м²']}
+};
+let currentPanel='home',activeDirection=null,recentRequest=0;
+function panel(which,focus=false){
+ currentPanel=which;
+ for(const p of ['home','work','crew','profile'])show(p+'-panel',p===which);
+ show('go-home',which!=='home'); show('go-profile',which!=='profile');
+ if(focus){const h=$(which+'-panel').querySelector('h2');h.tabIndex=-1;h.focus();}
+}
+function localToday(){
+ const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+}
+async function recent(client){
+ const ticket=++recentRequest, owner=actor?.id, current=activeDirection;
+ if(!owner||!current)return;
+ const list=$('recent-work');list.replaceChildren();
+ const r=await client.from('work_entries').select('kind,quantity,work_date').eq('owner_id',owner).is('object_id',null).in('kind',directions[current].kinds).order('work_date',{ascending:false}).order('created_at',{ascending:false}).limit(5);
+ if(ticket!==recentRequest||actor?.id!==owner||activeDirection!==current||currentPanel!=='work')return;
+ const rows=r.error?['Не удалось загрузить записи.']:r.data.length?r.data.map(x=>x.kind+' · '+x.quantity+' · '+x.work_date):['Записей пока нет.'];
+ list.replaceChildren(...rows.map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));
+}
+
 function error(){throw Error('Не удалось выполнить действие. Проверь данные и подключение.');}
 async function render(client){
  const g=++renderGeneration;
@@ -12,6 +39,7 @@ async function render(client){
  actor=data.session?.user??null;
  show('login',!actor&&!recovery);show('workspace',!!actor&&!recovery);show('recovery',recovery);
  if(!actor||recovery)return;
+ panel(currentPanel);
  $('identity').textContent=actor.email;
  $('display-name').value='';$('crews').textContent='';$('lead-crews').replaceChildren();show('invite-form',false);
  const [profile,crew]=await Promise.all([
@@ -22,6 +50,7 @@ async function render(client){
  $('display-name').value=profile.data?.name??'';
  const rows=crew.data.filter(x=>x.crews);
  $('crews').textContent=rows.length?rows.map(x=>x.crews.name+' · '+({master:'мастер',assistant:'помощник',lead:'руководитель'})[x.role]).join(', '):'Самостоятельный режим';
+ $('crew-summary').textContent=rows.length?rows.map(x=>x.crews.name).join(', '):'Есть приглашение? Введи код в разделе «Бригада».';
  const leads=rows.filter(x=>x.role==='lead');
  $('lead-crews').replaceChildren(...leads.map(x=>new Option(x.crews.name,x.crews.id)));show('invite-form',leads.length>0);
 }
@@ -29,9 +58,29 @@ function form(id,run){$(id).onsubmit=async e=>{e.preventDefault();const controls
 if(!url||!key){msg('Тестовое подключение не настроено. Нужны URL Supabase и публичный ключ.');}
 else{
  const client=createClient(url,key,{auth:{flowType:'pkce'}});
+ for(const [id,d] of Object.entries(directions)){
+  const b=document.createElement('button');b.type='button';b.textContent=d.title;
+  b.onclick=()=>{msg('');activeDirection=id;$('work-title').textContent=d.title;
+   $('work-kind').replaceChildren(...d.kinds.map(x=>new Option(x,x)));
+   $('work-qty').value='';panel('work',true);recent(client).catch(()=>msg('Не удалось загрузить записи.'));
+  };
+  $('directions').append(b);
+ }
+ for(const [button,p] of [['go-home','home'],['go-crew','crew'],['go-profile','profile']]){
+  $(button).onclick=()=>{msg('');panel(p,true);};
+ }
+ form('work-form',async ()=>{
+  if(!actor||!activeDirection)return;
+  const kind=$('work-kind').value, quantity=$('work-qty').valueAsNumber, source=activeDirection;
+  if(!directions[source].kinds.includes(kind)||!Number.isInteger(quantity)||quantity<1||quantity>100000)throw Error('Проверь вид работы и количество.');
+  const result=await client.rpc('add_work_entry',{p_object:null,p_kind:kind,p_quantity:quantity,p_note:'',p_day:localToday()});
+  if(result.error)throw Error('Сохранение не подтверждено. Проверь последние записи перед повтором.');
+  if(activeDirection===source&&currentPanel==='work'){$('work-qty').value='';await recent(client);}
+  msg('Работа сохранена в личном журнале.');
+ });
  client.auth.onAuthStateChange(event=>{
   if(event==='PASSWORD_RECOVERY')recovery=true;
-  if(event==='SIGNED_OUT'){recovery=false;$('created-code').value='';show('code-label',false);}
+  if(event==='SIGNED_OUT'){recovery=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
   setTimeout(()=>render(client).catch(()=>msg('Не удалось проверить вход.')),0);
  });
  form('auth-form',async e=>{
