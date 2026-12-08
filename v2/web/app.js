@@ -69,11 +69,12 @@ function openDirection(id,client){
 function closeCatalog(){catalogOpen=false;show('catalog',false);$('toggle-catalog').setAttribute('aria-expanded','false');$('toggle-catalog').textContent='+ Добавить направление';$('direction-search').value='';}
 function paintAccess(){
  const local=!actor&&!loginRequested&&!!guest;
- show('guest-start',viewReady&&!actor&&!guest&&!loginRequested&&!recovery);
+ const joining=!actor&&!loginRequested&&currentPanel==='crew';
+ show('guest-start',viewReady&&!actor&&!guest&&!joining&&!loginRequested&&!recovery);
  show('login',viewReady&&!actor&&loginRequested&&!recovery);
- show('workspace',viewReady&&!recovery&&(!!actor||local));
+ show('workspace',viewReady&&!recovery&&(!!actor||local||joining));
  show('recovery',recovery);
- if(actor||local)panel(currentPanel);
+ if(actor||local||joining)panel(currentPanel);
  if(local){
   $('local-identity').textContent=guest.name;
   $('crew-summary').textContent='Если работаешь в команде, вступи по приглашению.';
@@ -85,8 +86,10 @@ function panel(which,focus=false){
  for(const p of ['home','work','crew'])show(p+'-panel',p===which);
  show('profile-panel',which==='profile'&&!!actor);
  show('local-profile',which==='profile'&&isGuest());
- show('crew-login-box',!actor);show('crew-account-controls',!!actor);show('master-login',!actor);markDirections();
- show('go-home',which!=='home'); show('go-profile',which!=='profile');
+ if(!actor)show('join-form',true);show('crew-login-box',!actor);show('crew-account-controls',!!actor&&!actor.is_anonymous);show('master-login',!actor);markDirections();
+ show('signout',!!actor&&!actor.is_anonymous);show('device-local-export',!!actor&&!!guest);
+ show('go-profile',which!=='profile'&&(!!actor||!!guest));
+ show('go-home',which!=='home');$('go-home').textContent=(!actor&&!guest)?'Назад':'Все направления';
  if(focus){const h=$(which==='profile'&&isGuest()?'local-profile':which+'-panel').querySelector('h2');h.tabIndex=-1;h.focus();}
 }
 function localToday(){
@@ -112,22 +115,27 @@ function error(){throw Error('Не удалось выполнить дейст�
 async function render(client){
  const g=++renderGeneration;
  const {data}=await client.auth.getSession();if(g!==renderGeneration)return;
- actor=data.session?.user??null;viewReady=true;
- if(actor?.id&&actor.id!==lastActorId){currentPanel=returnToCrew?'crew':'home';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
+ const user=data.session?.user??null;
+ const membership=id=>client.from('crew_members').select('role,crews(id,name)').eq('user_id',id).eq('active',true);
+ const deviceCrew=user?.is_anonymous?await membership(user.id):null;
+ if(g!==renderGeneration)return;
+ if(deviceCrew?.error){msg('Не удалось проверить бригаду. Попробуй обновить страницу.');return;}
+ actor=deviceCrew&&!deviceCrew.data?.length?null:user;viewReady=true;
+ if(actor?.id&&actor.id!==lastActorId){currentPanel=returnToCrew||actor.is_anonymous&&currentPanel==='crew'?'crew':'home';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
  lastActorId=actor?.id??null;cards(client);paintAccess();
  if(!actor||recovery)return;
- $('identity').textContent=actor.email;
+ $('identity').textContent=actor.is_anonymous?'Вход по коду на этом устройстве. Восстановление на другом телефоне пока не настроено.':actor.email;
  $('display-name').value='';$('crews').textContent='';$('lead-crews').replaceChildren();show('invite-form',false);
  const [profile,crew]=await Promise.all([
   client.from('profiles').select('name').eq('id',actor.id).maybeSingle(),
-  client.from('crew_members').select('role,crews(id,name)').eq('user_id',actor.id).eq('active',true)
+  deviceCrew??membership(actor.id)
  ]);if(g!==renderGeneration)return;
  if(profile.error||crew.error){msg('Не удалось загрузить профиль или бригады.');return;}
  $('display-name').value=profile.data?.name??guest?.name??'';
  const rows=crew.data.filter(x=>x.crews);
  $('crews').textContent=rows.length?rows.map(x=>x.crews.name+' · '+({master:'мастер',assistant:'помощник',lead:'руководитель'})[x.role]).join(', '):'Самостоятельный режим';
  $('crew-summary').textContent=rows.length?rows.map(x=>x.crews.name).join(', '):'Есть приглашение? Введи код в разделе «Бригада».';
- $('crew-membership').textContent=rows.length?'Ты в бригаде: '+rows.map(x=>x.crews.name).join(', '):'';show('crew-membership',rows.length>0);$('go-crew').textContent=rows.length?'Бригада и коды':'Вступить по коду';
+ $('crew-membership').textContent=rows.length?'Ты в бригаде: '+rows.map(x=>x.crews.name).join(', '):'';show('crew-membership',rows.length>0);$('go-crew').textContent=rows.length?'Моя бригада':'Вступить по коду';show('join-form',!actor.is_anonymous||!rows.length);
  const leads=rows.filter(x=>x.role==='lead');
  $('lead-crews').replaceChildren(...leads.map(x=>new Option(x.crews.name,x.crews.id)));show('invite-form',leads.length>0);
 }
@@ -143,6 +151,10 @@ else{
  for(const [button,p] of [['go-home','home'],['go-crew','crew'],['go-profile','profile']]){
   $(button).onclick=()=>{msg('');panel(p,true);};
  }
+ $('start-join').onclick=()=>{msg('');currentPanel='crew';paintAccess();panel('crew',true);};
+ $('go-home').onclick=()=>{msg('');currentPanel='home';paintAccess();if(actor||guest)panel('home',true);};
+ const oldGoCrew=$('go-crew').onclick;
+ $('go-crew').onclick=()=>{if(!$('join-name').value&&guest)$('join-name').value=guest.name;oldGoCrew();};
  const askLogin=e=>{msg('');returnToCrew=e?.currentTarget?.id==='crew-login';loginRequested=true;paintAccess();$('email').focus();};
  for(const id of ['start-login','crew-login','profile-login','master-login'])$(id).onclick=askLogin;
  $('cancel-login').onclick=()=>{msg('');loginRequested=false;returnToCrew=false;paintAccess();};
@@ -152,8 +164,8 @@ else{
   if(guest)throw Error('Личный профиль уже есть на этом телефоне.');
   saveGuest({schema:'sdelshchik-v2-personal-v1',name,direction:id,pinnedDirections:[id],entries:[]});paintAccess();openDirection(id,client);
  });
- $('guest-export').onclick=()=>{
-  if(!isGuest())return;
+ $('device-local-export').onclick=$('guest-export').onclick=()=>{
+  if(!guest)return;
   const href=URL.createObjectURL(new Blob([JSON.stringify(guest,null,2)],{type:'application/json'}));
   const a=document.createElement('a');a.href=href;a.download='sdelshchik-v2-personal-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(href),30000);
  };
@@ -190,8 +202,35 @@ else{
  form('recovery-form',async ()=>{const r=await client.auth.updateUser({password:$('new-password').value});if(r.error)error();$('new-password').value='';recovery=false;await render(client);msg('Пароль обновлён.');});
  form('profile-form',async ()=>{const r=await client.from('profiles').upsert({id:actor.id,name:$('display-name').value.trim()});if(r.error)error();msg('Имя сохранено.');});
  form('crew-form',async ()=>{const r=await client.rpc('create_crew',{p_name:$('crew-name').value});if(r.error)error();$('crew-name').value='';await render(client);msg('Бригада создана.');});
- form('join-form',async ()=>{const r=await client.rpc('accept_crew_invite',{p_token:$('invite-code').value.trim()});if(r.error)throw Error('Код недействителен, истёк или выдан на другую подтверждённую почту.');$('invite-code').value='';await render(client);msg('Ты в бригаде.');});
- form('invite-form',async ()=>{show('code-label',false);$('created-code').value='';const r=await client.rpc('invite_crew_member',{p_crew:$('lead-crews').value,p_email:$('invite-email').value,p_role:$('invite-role').value});if(r.error)error();$('created-code').value=r.data;show('code-label',true);msg('Код действует 72 часа. Передай только приглашённому.');});
+ form('join-form',async ()=>{
+  const code=$('invite-code').value.trim().toUpperCase(),name=$('join-name').value.trim();
+  if(!/^[A-HJ-NP-Z2-9]{8}$/.test(code)||!name)throw Error('Введи имя и код из 8 символов.');
+  const current=await client.auth.getSession();
+  if(current.error)error();
+  if(!current.data.session){
+   const device=await client.auth.signInAnonymously();
+   if(device.error){
+    if(device.error.code==='anonymous_provider_disabled')throw Error('Вход по коду пока не включён в тесте.');
+    if(device.error.status===429)throw Error('Слишком много попыток. Попробуй позже.');
+    error();
+   }
+  }
+  const r=await client.rpc('join_crew_device_code',{p_code:code,p_name:name});
+  if(r.error)error();
+  if(r.data?.status==='limited')throw Error('Слишком много попыток. Попробуй через 15 минут.');
+  if(!['joined','already_member'].includes(r.data?.status))throw Error('Код неверный, просрочен или уже использован. Попроси новый у руководителя.');
+  $('invite-code').value='';currentPanel='crew';await render(client);msg('Ты в бригаде.');
+ });
+ const clearCode=()=>{show('code-label',false);$('created-code').value='';};
+ $('lead-crews').onchange=clearCode;
+ form('invite-form',async ()=>{
+  clearCode();const r=await client.rpc('rotate_crew_device_code',{p_crew:$('lead-crews').value,p_role:$('invite-role').value});
+  if(r.error)error();$('created-code').value=r.data;show('code-label',true);msg('Код готов. Передай его одному участнику.');
+ });
+ $('cancel-code').onclick=async ()=>{const b=$('cancel-code');b.disabled=true;try{
+  const r=await client.rpc('cancel_crew_device_code',{p_crew:$('lead-crews').value});
+  if(r.error)error();clearCode();msg('Код отменён.');
+ }catch(e){msg(e.message);}finally{b.disabled=false;}};
  $('copy-code').onclick=async ()=>{const input=$('created-code');try{await navigator.clipboard.writeText(input.value);msg('Код скопирован.');}catch{input.focus();input.select();input.setSelectionRange(0,input.value.length);msg('Код выделен. Скопируй его вручную.');}};
  $('signout').onclick=async ()=>{const r=await client.auth.signOut();msg(r.error?'Не удалось выйти. Попробуй ещё раз.':'');};
 }
