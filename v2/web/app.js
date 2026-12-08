@@ -6,7 +6,9 @@ const $=id=>document.getElementById(id);
 const show=(id,yes)=>($(id).hidden=!yes);
 const msg=s=>($('status').textContent=s);
 const url=import.meta.env.VITE_SUPABASE_URL, key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-const callback=location.origin+location.pathname;
+const callback=location.origin+'/';
+const requested=new URLSearchParams(location.search).get('open');
+let firstRoute=true;
 let actor=null, recovery=false, renderGeneration=0;
 let runWithSession;
 const iconPaths={
@@ -231,7 +233,16 @@ async function render(client){
  if(deviceCrew?.error){msg('Не удалось проверить бригаду. Попробуй обновить страницу.');return;}
  actor=deviceCrew&&!deviceCrew.data?.length?null:user;viewReady=true;
  if(actor?.id&&actor.id!==lastActorId){fetchedRates={};showLocalHistory=false;currentPanel=returnToCrew||actor.is_anonymous&&currentPanel==='crew'?'crew':'home';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
+ if(firstRoute&&!recovery){
+  firstRoute=false;
+  if(requested==='join'||requested==='lead'){
+   currentPanel='crew';
+   if(!actor&&requested==='lead'){returnToCrew=true;loginRequested=true;}
+  }
+  if(requested==='records'&&(actor||guest))currentPanel='history';
+ }
  lastActorId=actor?.id??null;cards(client);paintAccess();
+ if(currentPanel==='history'&&!recovery)historyView(client);
  if(!actor||recovery)return;
  $('identity').textContent=actor.is_anonymous?'Вход по коду на этом устройстве. Восстановление на другом телефоне пока не настроено.':actor.email;
  $('display-name').value='';$('crews').textContent='';$('lead-crews').replaceChildren();show('invite-form',false);
