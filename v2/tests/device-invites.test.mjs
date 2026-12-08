@@ -22,6 +22,8 @@ test('24-hour device codes, rate limit, role isolation and entry privacy', async
   await assert.rejects(call('rotate_crew_device_code',crew,'lead'),{code:'42501'});
   const old=await call('rotate_crew_device_code',crew,'master');
   const current=await call('rotate_crew_device_code',crew,'assistant');
+  assert.deepEqual(await call('join_crew_device_code',current,'Same leader'),{status:'already_member',crew_id:crew});
+  assert.equal((await db.query('select role from public.crew_members where user_id=$1',[lead])).rows[0].role,'lead');
   await as(null);await assert.rejects(call('join_crew_device_code',current,'No session'),{code:'42501'});
   await as(worker);
   assert.equal(await count('crews'),0);
@@ -32,6 +34,8 @@ test('24-hour device codes, rate limit, role isolation and entry privacy', async
   assert.equal((await call('join_crew_device_code',old,'Worker')).status,'invalid');
   assert.deepEqual(await call('join_crew_device_code',current.toLowerCase(),'Worker'),{status:'joined',crew_id:crew});
   assert.equal(await count('crews'),1);
+  await assert.rejects(call('rotate_crew_device_code',crew,'master'),{code:'42501'});
+  await assert.rejects(call('cancel_crew_device_code',crew),{code:'42501'});
   assert.equal((await db.query('select role from public.crew_members where user_id=$1',[worker])).rows[0].role,'assistant');
   await db.query("insert into public.personal_finance values($1,'private',123)",[worker]);
   const entry=await call('add_work_entry',obj,'Doors',6,'','2026-12-08');
