@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+const ids=['leader','master','assistant','outsider','unverified'].map((_,i)=>'00000000-0000-4000-8000-00000000000'+(i+1));
+const [lead,master,assistant,outsider,unverified]=ids;
+test('stage 1: invitations, read isolation, immutable history, owner-only finance', async()=>{
+ const db=new PGlite();
+ try{
+ await db.exec(`create role anon; create role authenticated; create schema auth;
+ create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+ create function auth.uid() returns uuid language sql stable as $$
+ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+ grant usage on schema auth to authenticated;`);
+ for (const [i,id] of ids.entries()) await db.query('insert into auth.users values($1,$2,$3)',[id,'crew'+i+'@example.test',i===4?null:'2026-12-01T10:00:00Z']);
+ await db.exec(await readFile(new URL('../supabase/migrations/202612080001_stage1.sql',import.meta.url),'utf8'));
+ const as=async(id)=>{
+  await db.exec('reset role');
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id??'']);
+  await db.exec(id?'set role authenticated':'set role anon');
+ };
+ const call=async(name,args=[])=> (await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as value',args)).rows[0].value;
+ const n=async(t)=>Number((await db.query('select count(*) n from public.'+t)).rows[0].n);
+ await as(null); await assert.rejects(call('create_crew',['Denied']),{code:'42501'});
+ await as(lead);
+ const crew=await call('create_crew',['Test crew']),obj=await call('create_work_object',[crew,'Test site']);
+ assert.equal(await n('work_objects'),1);
+ await assert.rejects(call('invite_crew_member',[crew,'crew1@example.test','lead']),{code:'42501'});
+ const first=await call('invite_crew_member',[crew,'CREW1@example.test','master']);
+ const second=await call('invite_crew_member',[crew,'crew2@example.test','assistant']);
+ const stale=await call('invite_crew_member',[crew,'crew3@example.test','master']);
+ const unconfirmed=await call('invite_crew_member',[crew,'crew4@example.test','master']);
+ await db.exec('reset role');
+ await db.query("update sdel_private.crew_invites set expires_at=now()-interval '1 minute' where email=$1",['crew3@example.test']);
+ await as(outsider);assert.equal(await n('work_objects'),0);await assert.rejects(call('add_work_entry',[obj,'Doors',1,'','2026-12-08']),{code:'42501'});
+ await assert.rejects(call('accept_crew_invite',[first]),{code:'42501'});
+ await assert.rejects(call('accept_crew_invite',[stale]),{code:'42501'});
+ const own=await call('add_work_entry',[null,'Private',1,'','2026-12-08']);assert.ok(own);
+ await as(unverified); await assert.rejects(call('accept_crew_invite',[unconfirmed]),{code:'42501'});
+ await as(master);assert.equal(await call('accept_crew_invite',[first]),crew);
+ await assert.rejects(call('accept_crew_invite',[first]),{code:'42501'});
+ await assert.rejects(call('create_work_object',[crew,'Denied']),{code:'42501'});
+ await assert.rejects(call('invite_crew_member',[crew,'crew3@example.test','master']),{code:'42501'});
+ await db.query('insert into public.personal_finance values($1,$2,$3)',[master,'rate:door',80000]);
+ await assert.rejects(db.query('insert into public.personal_finance values($1,$2,$3)',[lead,'fake',1]),{code:'42501'});
+ const entry=await call('add_work_entry',[obj,'Doors',6,'','2026-12-08']);
+ assert.equal(await call('revise_work_entry',[entry,1,7,'Confirmed count']),2);
+ await assert.rejects(call('revise_work_entry',[entry,1,8,'old']),{code:'40001'});
+ assert.deepEqual((await db.query('select snapshot from public.work_history order by version')).rows.map(r=>r.snapshot.quantity),[6,7]);
+ await assert.rejects(db.query('delete from public.work_entries where id=$1',[entry]),{code:'42501'});
+ await as(assistant);assert.equal(await call('accept_crew_invite',[second]),crew);
+ assert.equal(await n('work_entries'),1);assert.equal(await n('personal_finance'),0);
+ await assert.rejects(call('revise_work_entry',[entry,2,8,'']),{code:'42501'});
+ await as(lead);assert.equal(await n('work_entries'),1);assert.equal(await n('work_history'),0);assert.equal(await n('personal_finance'),0);
+ await assert.rejects(call('revise_work_entry',[entry,2,8,'']),{code:'42501'});
+ await assert.rejects(db.query('delete from public.work_objects where id=$1',[obj]),{code:'42501'});
+ await call('set_object_archive',[obj,true]);assert.equal(await n('work_entries'),1);
+ await call('revoke_crew_member',[crew,assistant]);
+ await as(assistant);assert.equal(await n('work_objects'),0);assert.equal(await n('work_entries'),0);
+ await as(master);await assert.rejects(call('add_work_entry',[obj,'Doors',1,'','2026-12-08']),{code:'42501'});
+ assert.equal(await n('personal_finance'),1);
+ }finally{await db.close()}
+});

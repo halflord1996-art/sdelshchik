@@ -1,0 +1,17 @@
+<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#214332"><title>Сдельщик 2.0</title><link rel="stylesheet" href="./style.css"></head><body><main>
+<header><p>Тестовая версия · Этап 1</p><h1>Сдельщик 2.0</h1></header>
+<p id="status" role="status" aria-live="polite"></p>
+<section id="login" hidden><h2>Личный вход</h2><form id="auth-form">
+<label>Почта<input required id="email" type="email" autocomplete="email"></label>
+<label>Пароль<input required id="password" type="password" autocomplete="current-password"></label>
+<button type="submit" class="primary" value="signin">Войти</button>
+<button type="submit" value="signup">Создать аккаунт</button>
+<button type="submit" value="reset" formnovalidate>Сбросить пароль</button>
+</form></section>
+<section id="recovery" hidden><h2>Новый пароль</h2><form id="recovery-form"><label>Новый пароль<input required id="new-password" type="password" autocomplete="new-password" minlength="12"></label><button class="primary">Сохранить</button></form></section>
+<div id="workspace" hidden><section><h2>Мой аккаунт</h2><p id="identity"></p><form id="profile-form"><label>Имя<input id="display-name" maxlength="80" required></label><button>Сохранить имя</button></form><p id="crews"></p><button id="signout">Выйти</button></section>
+<section><h2>Бригада</h2><p>Для самостоятельной работы бригада не нужна.</p>
+<form id="crew-form"><label>Новая бригада<input id="crew-name" maxlength="100" required></label><button>Создать</button></form>
+<form id="join-form"><label>Код приглашения<input id="invite-code" minlength="64" maxlength="64" required autocomplete="off"></label><button>Вступить</button></form>
+<form id="invite-form" hidden><label>Бригада<select id="lead-crews"></select></label><label>Почта участника<input id="invite-email" type="email" required></label><label>Роль<select id="invite-role"><option value="master">Мастер</option><option value="assistant">Помощник</option></select></label><button>Создать код</button><label id="code-label" hidden>Одноразовый код<input id="created-code" readonly></label></form>
+</section></div></main><script type="module" src="./app.js"></script></body></html>
