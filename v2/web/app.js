@@ -1,11 +1,13 @@
 import {createClient} from '@supabase/supabase-js';
 import {directions,listDirections,kindKey} from './directions.js';
+import {needsSession,sessionRetry} from './session-retry.js';
 const $=id=>document.getElementById(id);
 const show=(id,yes)=>($(id).hidden=!yes);
 const msg=s=>($('status').textContent=s);
 const url=import.meta.env.VITE_SUPABASE_URL, key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const callback=location.origin+location.pathname;
 let actor=null, recovery=false, renderGeneration=0;
+let runWithSession;
 const iconPaths={
  door:'M4 21h16M7 21V4h10v17M14 12h.01',
  bolt:'m13 2-8 12h6l-1 8 9-12h-6z',
@@ -105,7 +107,7 @@ async function recent(client){
   return;
  }
  if(!owner)return;
- const r=await client.from('work_entries').select('kind,quantity,work_date').eq('owner_id',owner).is('object_id',null).in('kind',directions[current].kinds.map(k=>kindKey(current,k))).order('work_date',{ascending:false}).order('created_at',{ascending:false}).limit(5);
+ const r=await runWithSession(owner,()=>client.from('work_entries').select('kind,quantity,work_date').eq('owner_id',owner).is('object_id',null).in('kind',directions[current].kinds.map(k=>kindKey(current,k))).order('work_date',{ascending:false}).order('created_at',{ascending:false}).limit(5));
  if(ticket!==recentRequest||actor?.id!==owner||activeDirection!==current||currentPanel!=='work')return;
  const rows=r.error?['Не удалось загрузить записи.']:r.data.length?r.data.map(x=>(directions[current].kinds.find(k=>kindKey(current,k)===x.kind)??x.kind)+' · '+x.quantity+' · '+x.work_date):['Записей пока нет.'];
  list.replaceChildren(...rows.map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));
@@ -116,7 +118,7 @@ async function render(client){
  const g=++renderGeneration;
  const {data}=await client.auth.getSession();if(g!==renderGeneration)return;
  const user=data.session?.user??null;
- const membership=id=>client.from('crew_members').select('role,crews(id,name)').eq('user_id',id).eq('active',true);
+ const membership=id=>runWithSession(id,()=>client.from('crew_members').select('role,crews(id,name)').eq('user_id',id).eq('active',true));
  const deviceCrew=user?.is_anonymous?await membership(user.id):null;
  if(g!==renderGeneration)return;
  if(deviceCrew?.error){msg('Не удалось проверить бригаду. Попробуй обновить страницу.');return;}
@@ -127,7 +129,7 @@ async function render(client){
  $('identity').textContent=actor.is_anonymous?'Вход по коду на этом устройстве. Восстановление на другом телефоне пока не настроено.':actor.email;
  $('display-name').value='';$('crews').textContent='';$('lead-crews').replaceChildren();show('invite-form',false);
  const [profile,crew]=await Promise.all([
-  client.from('profiles').select('name').eq('id',actor.id).maybeSingle(),
+  runWithSession(actor.id,()=>client.from('profiles').select('name').eq('id',actor.id).maybeSingle()),
   deviceCrew??membership(actor.id)
  ]);if(g!==renderGeneration)return;
  if(profile.error||crew.error){msg('Не удалось загрузить профиль или бригады.');return;}
@@ -142,7 +144,8 @@ async function render(client){
 function form(id,run){$(id).onsubmit=async e=>{e.preventDefault();const controls=[...e.target.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);msg('');try{await run(e);}catch(e){msg(e.message);}finally{controls.forEach(b=>b.disabled=false);}};}
 if(!url||!key){msg('Тестовое подключение не настроено. Нужны URL Supabase и публичный ключ.');}
 else{
- const client=createClient(url,key,{auth:{flowType:'pkce'}});
+ const client=createClient(url,key,{auth:{flowType:'pkce',autoRefreshToken:true}});
+ runWithSession=sessionRetry(client);
  guest=readGuest();if(!guestReadable)msg('Не удалось прочитать локальные данные. Не очищай данные сайта.');
  $('guest-direction').append(...listDirections('',true).map(id=>new Option(directions[id].title,id)));
  cards(client);
@@ -177,7 +180,10 @@ else{
    saveGuest({...guest,entries:[...guest.entries,{id:crypto.randomUUID(),direction:source,kind,quantity,work_date:localToday()}]});
    $('work-qty').value='';await recent(client);msg('Работа сохранена на этом телефоне.');return;
   }
-  const result=await client.rpc('add_work_entry',{p_object:null,p_kind:kindKey(source,kind),p_quantity:quantity,p_note:'',p_day:localToday()});
+  const owner=actor.id;
+  const entry={p_object:null,p_kind:kindKey(source,kind),p_quantity:quantity,p_note:'',p_day:localToday()};
+  const result=await runWithSession(owner,()=>client.rpc('add_work_entry',entry));
+  if(needsSession(result))throw Error('Срок входа истёк. Запись не отправлена. Обнови страницу, чтобы восстановить вход.');
   if(result.error)throw Error('Сохранение не подтверждено. Проверь последние записи перед повтором.');
   if(activeDirection===source&&currentPanel==='work'){$('work-qty').value='';await recent(client);}
   msg('Работа сохранена в личном журнале.');
