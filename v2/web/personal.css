@@ -1,0 +1,14 @@
+[hidden]{display:none!important}
+#site{display:block;width:100%;margin-top:5px}
+.site-choices,#objectList{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.site-choices button{min-height:44px;font-size:14px}
+#objectList button{width:100%;text-align:left}
+#objectDetail li{margin-block:5px}
+#msg{color:#925400;margin-bottom:0}
+#saveWorks{margin-top:8px}
+nav button{min-width:0}
+.crew-links a+a{margin-top:6px}
+.crew-links .line a+a{margin-top:0}
+.home-actions{margin-top:8px}
+.home-actions a{background:#f1f5f1;color:#182c20;border:1px solid #c8d8ca;border-radius:10px;padding:10px;min-height:44px;text-decoration:none;text-align:center;font-weight:600}
+.jump-to-selection{margin-top:8px}

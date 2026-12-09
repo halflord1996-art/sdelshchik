@@ -1,5 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {directions,listDirections,kindKey} from './directions.js';
+import {setupCrewDashboard} from './crew-dashboard.js';
 import {needsSession,sessionRetry} from './session-retry.js';
 import {alreadyMemberText,crewView,membershipLabel} from './crew-view.js';
 import {entryPriceKey,lookupRate,parseRate,priceText,publicKind,rateKey} from './ledger.js';
@@ -7,11 +8,16 @@ const $=id=>document.getElementById(id);
 const show=(id,yes)=>($(id).hidden=!yes);
 const msg=s=>($('status').textContent=s);
 const url=import.meta.env.VITE_SUPABASE_URL, key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-const callback=location.origin+'/';
-const requested=new URLSearchParams(location.search).get('open');
+const callback=new URL('./',location.href).href;
+const isolatedPath=new URL(callback).pathname!=='/';
+const scopeKey=prefix=>isolatedPath?'sdelshchik-test-v2:'+prefix:prefix;
+const query=new URLSearchParams(location.search);
+const requested=query.get('open');
+const sharedCrew=query.get('crew'), sharedObject=query.get('object');
+let processedShare=false;
 let firstRoute=true,crewMode=requested==='join'?'join':requested==='lead'?'lead':'choose',crewRows=[];
 let actor=null, recovery=false, renderGeneration=0;
-let runWithSession;
+let runWithSession,dashboard,selectedCrew=null;
 const iconPaths={
  door:'M4 21h16M7 21V4h10v17M14 12h.01',
  bolt:'m13 2-8 12h6l-1 8 9-12h-6z',
@@ -26,7 +32,7 @@ const iconPaths={
 function icon(id){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('direction-icon');p.setAttribute('d',iconPaths[id]??iconPaths.tool);svg.append(p);return svg;}
 let catalogOpen=false, returnToCrew=false, lastChoice=null, cloudChoices=[];
 const cleanChoices=ids=>Array.isArray(ids)?[...new Set(ids.filter(id=>typeof id==='string'&&Object.hasOwn(directions,id)))]:[];
-const menuKey=id=>'sdelshchik-v2-menu:'+id;
+const menuKey=id=>scopeKey('sdelshchik-v2-menu:')+id;
 function readCloudChoices(id){try{return cleanChoices(JSON.parse(localStorage.getItem(menuKey(id))));}catch{return [];}}
 
 function cards(client){
@@ -41,7 +47,7 @@ function cards(client){
 }
 let currentPanel='home',activeDirection=null,recentRequest=0;
 let fetchedRates={},rateRequest=0,historyRequest=0,showLocalHistory=false;
-const guestKey='sdelshchik-v2-personal-v1';
+const guestKey=scopeKey('sdelshchik-v2-personal-v1');
 let guest=null,guestReadable=true,loginRequested=false,viewReady=false,lastActorId=null;
 function readGuest(){
  try{const source=localStorage.getItem(guestKey);const p=source?JSON.parse(source):null;
@@ -90,16 +96,17 @@ function paintAccess(){
 
 function panel(which,focus=false){
  currentPanel=which;
- for(const p of ['home','work','crew','history','rates'])show(p+'-panel',p===which);
+ for(const p of ['home','work','crew','history','rates','dashboard'])show(p+'-panel',p===which);
  show('profile-panel',which==='profile'&&!!actor);
  show('local-profile',which==='profile'&&isGuest());
  show('crew-login-box',!actor);show('master-login',!actor);markDirections();paintCrew();
- show('signout',!!actor&&!actor.is_anonymous);show('device-local-export',!!actor&&!!guest);
+ show('signout',!!actor&&!actor.is_anonymous);show('return-dashboard',!!actor&&!!crewRows.length&&which==='profile');show('device-local-export',!!actor&&!!guest);
  show('go-profile',which!=='profile'&&(!!actor||!!guest));
- show('workspace-tabs',!!actor||!!guest);
+ show('workspace-tabs',which!=='dashboard'&&(!!actor||!!guest));
+ show('route-bar',which!=='dashboard');
  for(const id of ['home','work','history','rates']) $('tab-'+id).setAttribute('aria-current',which===id?'page':'false');
- show('go-home',which==='crew');$('go-home').textContent=(!actor&&!guest)?'Назад':'Все направления';
- if(focus){const h=$(which==='profile'&&isGuest()?'local-profile':which+'-panel').querySelector('h2');h.tabIndex=-1;h.focus();}
+ show('go-home',which==='crew'||((which==='profile'||which==='home')&&!!actor&&!!crewRows.length));$('go-home').textContent=(!actor&&!guest)?'Назад':'Все направления';
+ if(focus&&which!=='dashboard'){const h=$(which==='profile'&&isGuest()?'local-profile':which+'-panel').querySelector('h2');h.tabIndex=-1;h.focus();}
 }
 function paintCrew(){
  const v=crewView(crewMode,actor,crewRows);
@@ -107,7 +114,10 @@ function paintCrew(){
  show('join-form',v.join);show('crew-join-lead',v.joinAsLeader);
  const label=actor?membershipLabel(crewRows):'';
  $('crew-membership').textContent=label?'Твоя роль: '+label:'';
- show('crew-membership',!!label);
+ show('crew-membership',!!label);show('crew-picker',!!actor&&crewRows.length>0);
+ const select=$('my-crews'),prior=selectedCrew??select.value;
+ select.replaceChildren(...crewRows.map(x=>new Option(x.crews.name,x.crews.id)));
+ if(crewRows.some(x=>x.crews.id===prior))select.value=prior;
 }
 function crewResult(message=''){
  $('crew-join-result').textContent=message;
@@ -245,7 +255,7 @@ async function render(client){
  if(g!==renderGeneration)return;
  if(deviceCrew?.error){msg('Не удалось проверить бригаду. Попробуй обновить страницу.');return;}
  actor=deviceCrew&&!deviceCrew.data?.length?null:user;viewReady=true;
- if(actor?.id&&actor.id!==lastActorId){crewRows=[];crewResult();fetchedRates={};showLocalHistory=false;currentPanel=returnToCrew||actor.is_anonymous&&currentPanel==='crew'?'crew':'home';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
+ if(actor?.id&&actor.id!==lastActorId){dashboard?.leave();selectedCrew=null;crewRows=[];crewResult();fetchedRates={};showLocalHistory=false;currentPanel=returnToCrew||actor.is_anonymous&&currentPanel==='crew'?'crew':'home';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
  if(firstRoute&&!recovery){
   firstRoute=false;
   if(requested==='join'||requested==='lead'){
@@ -256,7 +266,7 @@ async function render(client){
  }
  lastActorId=actor?.id??null;cards(client);paintAccess();
  if(currentPanel==='history'&&!recovery)historyView(client);
- if(!actor||recovery)return;
+ if(!actor||recovery){dashboard?.leave();return;}
  $('identity').textContent=actor.is_anonymous?'Вход по коду на этом устройстве. Восстановление на другом телефоне пока не настроено.':actor.email;
 
  const [profile,crew]=await Promise.all([
@@ -274,12 +284,44 @@ async function render(client){
  select.replaceChildren(...leads.map(x=>new Option(x.crews.name,x.crews.id)));
  if(leads.some(x=>x.crews.id===previous))select.value=previous;
  paintCrew();
+ if(sharedCrew&&sharedObject&&!processedShare){
+  processedShare=true;
+  if(rows.some(x=>x.crews.id===sharedCrew))openDashboard(sharedCrew,sharedObject);
+  else msg('Этот объект недоступен для текущего аккаунта.');
+ }else if(rows.length&&currentPanel==='home'&&(!requested||requested==='crew'))openDashboard(rows[0].crews.id);
+ else if(currentPanel==='dashboard'){
+  if(rows.some(x=>x.crews.id===selectedCrew))openDashboard(selectedCrew);
+  else panel('crew');
+ }
+}
+function openDashboard(id,object=null){
+ const row=crewRows.find(x=>x.crews.id===id);
+ if(!actor||!row)return;
+ selectedCrew=id;msg('');panel('dashboard');
+ dashboard.enter({id,user:actor.id,name:row.crews.name,role:row.role,object});
 }
 function form(id,run){$(id).onsubmit=async e=>{e.preventDefault();const controls=[...e.target.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);msg('');try{await run(e);}catch(e){msg(e.message);}finally{controls.forEach(b=>b.disabled=false);}};}
 if(!url||!key){msg('Тестовое подключение не настроено. Нужны URL Supabase и публичный ключ.');}
 else{
- const client=createClient(url,key,{auth:{flowType:'pkce',autoRefreshToken:true}});
+ const client=createClient(url,key,{auth:{flowType:'pkce',autoRefreshToken:true,...(isolatedPath?{storageKey:'sdelshchik-test-v2-auth'}:{})}});
  runWithSession=sessionRetry(client);
+ dashboard=setupCrewDashboard({
+  mount:$('dashboard-panel'),
+  rpc:async (name,args,owner)=>{
+   if(actor?.id!==owner)throw Error('Срок входа истёк.');
+   const result=await runWithSession(owner,()=>client.rpc(name,args));
+   if(actor?.id!==owner)throw Error('Срок входа истёк.');
+   if(result.error)throw result.error;
+   return result.data;
+  },
+  back:()=>panel('profile',true),
+  manage:()=>{crewMode=crewRows.find(x=>x.crews.id===selectedCrew)?.role==='lead'?'lead':'join';panel('crew',true);
+   const select=$('lead-crews');
+   if(crewMode==='lead'&&Array.from(select.options).some(o=>o.value===selectedCrew)&&select.value!==selectedCrew){select.value=selectedCrew;select.onchange?.();}}
+ });
+ $('open-dashboard').onclick=()=>openDashboard($('my-crews').value);
+ $('return-dashboard').onclick=()=>openDashboard(selectedCrew??crewRows[0]?.crews.id);
+ $('my-crews').onchange=()=>{selectedCrew=$('my-crews').value;};
  guest=readGuest();if(!guestReadable)msg('Не удалось прочитать локальные данные. Не очищай данные сайта.');
  $('guest-direction').append(...listDirections('',true).map(id=>new Option(directions[id].title,id)));
  cards(client);
@@ -306,7 +348,7 @@ else{
   button.disabled=true;try{await rememberRate(client,id,kind,parseRate($('work-rate').value));if(activeDirection===id)priceCards(true);msg('Расценка сохранена.');}catch(e){msg(e.message);}finally{button.disabled=false;}
  };
  const oldGoCrew=$('go-crew').onclick;
- $('go-crew').onclick=()=>{crewMode=crewRows.some(x=>x.role==='lead')?'lead':'join';crewResult();if(!$('join-name').value&&guest)$('join-name').value=guest.name;oldGoCrew();};
+ $('go-crew').onclick=()=>{crewMode=crewRows.some(x=>x.role==='lead')?'lead':'join';crewResult();if(crewRows.length){openDashboard(selectedCrew??crewRows[0].crews.id);return;}if(!$('join-name').value&&guest)$('join-name').value=guest.name;oldGoCrew();};
  const askLogin=e=>{msg('');returnToCrew=['crew-login','start-login','master-login'].includes(e?.currentTarget?.id);if(returnToCrew)crewMode='lead';loginRequested=true;paintAccess();$('email').focus();};
  for(const id of ['start-login','crew-login','profile-login','master-login'])$(id).onclick=askLogin;
  $('cancel-login').onclick=()=>{msg('');loginRequested=false;returnToCrew=false;paintAccess();};
@@ -345,7 +387,7 @@ else{
  });
  client.auth.onAuthStateChange(event=>{
   if(event==='PASSWORD_RECOVERY')recovery=true;
-  if(event==='SIGNED_OUT'){crewRows=[];crewMode='join';crewResult();returnToCrew=false;lastChoice=null;cloudChoices=[];fetchedRates={};rateRequest++;historyRequest++;closeCatalog();$('go-crew').textContent='Вступить по коду';recovery=false;loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
+  if(event==='SIGNED_OUT'){processedShare=false;dashboard.leave();selectedCrew=null;crewRows=[];crewMode='join';crewResult();returnToCrew=false;lastChoice=null;cloudChoices=[];fetchedRates={};rateRequest++;historyRequest++;closeCatalog();$('go-crew').textContent='Вступить по коду';recovery=false;loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
   setTimeout(()=>render(client).catch(()=>msg('Не удалось проверить вход.')),0);
  });
  form('auth-form',async e=>{
@@ -383,7 +425,7 @@ else{
   const already=r.data.status==='already_member';
   $('invite-code').value='';currentPanel='crew';await render(client);
   if(already)crewResult(alreadyMemberText(crewRows,r.data.crew_id));
-  else crewResult('Ты в бригаде. Твоя роль указана выше.');
+  else {openDashboard(r.data.crew_id);msg('Ты в бригаде.');}
  });
  const clearCode=()=>{show('code-label',false);$('created-code').value='';};
  $('lead-crews').onchange=clearCode;
