@@ -223,10 +223,14 @@ class Crew:
             p.locator("#my-crews").select_option(label=self.crew_name,timeout=25000)
             p.locator("#open-dashboard").click()
         self.dashboard(p).locator("nav").get_by_role("button", name="Главная", exact=True).click()
-        with p.expect_response(lambda r: "/rpc/crew_app_state" in r.url and r.request.method == "POST",
-                               timeout=25000) as state:
-            p.evaluate("window.dispatchEvent(new Event('focus'))")
-        assert state.value.ok
+        # Avoid nesting Playwright response waiters with capture_state's response body read.
+        self.states.pop(p, None)
+        p.evaluate("window.dispatchEvent(new Event('focus'))")
+        for _ in range(250):
+            if p in self.states:
+                break
+            p.wait_for_timeout(100)
+        assert p in self.states, "Браузер не получил состояние тестовой бригады"
         expect(self.dashboard(p).get_by_text("Мой заработок", exact=True)).to_be_visible(timeout=25000)
 
     def open_objects(self, p):

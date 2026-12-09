@@ -228,6 +228,27 @@ def site_storage_isolation(page):
     assert result["old"] == "QA legacy sentinel"
     assert result["staging"]["records"][0]["rows"][0]["q"] == 4
 
+@case("P7", "Импорт резервной копии не заменяет историю и не дублирует запись")
+def import_merge(page):
+    doors(page)
+    history(page)
+    with page.expect_download() as downloaded:
+        button(page, "Экспорт данных JSON").click()
+    archive = json.loads(downloaded.value.path().read_text())
+    archive["records"][0]["site"] = "Импортированный объект QA"
+    archive["records"][0]["rows"][0]["q"] = 2
+    page.on("dialog", lambda dialog: dialog.accept())
+    for count in (2, 2):
+        page.locator('#history input[type="file"]').set_input_files({
+            "name": "sdelshchik-qa.json", "mimeType": "application/json",
+            "buffer": json.dumps(archive, ensure_ascii=False).encode(),
+        })
+        expect(page.locator('#history input[type="file"]')).to_have_value("")
+        expect(page.locator("#records .entry")).to_have_count(count)
+    entries = page.locator("#records .entry")
+    money(entries.filter(has_text="Клевер QA"), 3200)
+    money(entries.filter(has_text="Импортированный объект QA"), 1600)
+
 @contextlib.contextmanager
 def separate_context(browser):
     context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True,
