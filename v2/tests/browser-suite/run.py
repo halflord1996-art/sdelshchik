@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import time
+import traceback
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
@@ -42,6 +43,10 @@ def execute(number, title, action=None, reason="нет тестового окр
             verdict, details = "ПРОЙДЕН", ""
         except Exception as error:
             verdict, details = "ОШИБКА", type(error).__name__
+            for frame in reversed(traceback.extract_tb(error.__traceback__)):
+                if Path(frame.filename).name in {"crew.py", "run.py"}:
+                    details += f" ({Path(frame.filename).name}:{frame.lineno}, {frame.name})"
+                    break
             # Credential-bearing DOM/logs and browser state are never persisted.
             if os.environ.get("SDEL_QA_DEBUG_LOCAL") == "1" and (number.startswith("P") or number in [f"{i:02}" for i in range(1, 10)]) and HOST.hostname in {"localhost", "127.0.0.1"}:
                 details += ": " + str(error)

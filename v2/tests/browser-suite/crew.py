@@ -217,18 +217,17 @@ class Crew:
         return (scope or self.dashboard(p)).get_by_role("button", name=title, exact=True)
 
     def goto_dashboard(self, p):
-        if self.dashboard(p).is_visible():
-            self.dashboard(p).locator("nav").get_by_role("button", name="Главная", exact=True).click()
-            with p.expect_response(lambda r: "/rpc/crew_app_state" in r.url and r.request.method == "POST",
-                                   timeout=25000) as state:
-                p.evaluate("window.dispatchEvent(new Event('focus'))")
-            assert state.value.ok
-        else:
+        if not self.dashboard(p).is_visible():
             if not p.locator("#open-dashboard").is_visible():
                 p.goto(self.base + "join")
             p.locator("#my-crews").select_option(label=self.crew_name,timeout=25000)
             p.locator("#open-dashboard").click()
-            expect(self.dashboard(p).get_by_text("Мой заработок", exact=True)).to_be_visible(timeout=25000)
+        self.dashboard(p).locator("nav").get_by_role("button", name="Главная", exact=True).click()
+        with p.expect_response(lambda r: "/rpc/crew_app_state" in r.url and r.request.method == "POST",
+                               timeout=25000) as state:
+            p.evaluate("window.dispatchEvent(new Event('focus'))")
+        assert state.value.ok
+        expect(self.dashboard(p).get_by_text("Мой заработок", exact=True)).to_be_visible(timeout=25000)
 
     def open_objects(self, p):
         self.dashboard(p).locator("nav").get_by_role("button", name="Объекты", exact=True).click()
@@ -258,7 +257,7 @@ class Crew:
         self.get_button(p, "Добавить работы").click()
         form = p.get_by_test_id("crew-report-form")
         form.get_by_label("Вид работы").fill(kind)
-        form.get_by_label("Количество, работа 1").fill(str(qty))
+        form.get_by_role("spinbutton", name="Количество, работа 1", exact=True).fill(str(qty))
         form.get_by_label("Цена за единицу, ₽").fill(rate)
         for name in people:
             form.get_by_role("checkbox", name=name, exact=True).check()
@@ -271,7 +270,7 @@ class Crew:
         p = self.vlad
         self.start_report(p, self.kind, 6, people=["Денис QA"])
         self.submit_report(p)
-        expect(self.dashboard(p)).to_contain_text("2 400")
+        expect(self.dashboard(p)).to_contain_text(re.compile(r"2\s400"))
         expect(self.dashboard(p)).to_contain_text("Денис QA")
 
     def four(self):
@@ -329,7 +328,7 @@ class Crew:
         p = self.denis
         self.open_door_report(p)
         self.get_button(p, "Предложить исправление").click()
-        p.get_by_label("Количество, работа 1").fill(str(qty))
+        p.get_by_role("spinbutton", name="Количество, работа 1", exact=True).fill(str(qty))
         p.get_by_test_id("crew-save-report").click()
         expect(p.locator(".crew-notice")).to_have_text("Предложение отправлено.")
         expect(self.dashboard(p)).to_contain_text(f"Предлагается: {self.kind} — {qty}")
@@ -337,13 +336,17 @@ class Crew:
     def accept(self):
         p = self.vlad
         self.open_door_report(p)
+        expect(self.dashboard(p)).to_contain_text(f"Было: {self.kind} — 6")
         self.get_button(p, "Принять").click()
         expect(p.locator(".crew-notice")).to_have_text("Исправление принято.")
         expect(self.dashboard(p)).to_contain_text("Версия 2")
-        expect(self.dashboard(p)).to_contain_text("Моя доля: 2 000")
-        expect(self.dashboard(p)).to_contain_text(f"Было: {self.kind} — 6")
+        expect(self.dashboard(p)).to_contain_text(re.compile(r"Моя доля: 2\s000"))
+        report = self.door_report(p)
+        quantities = {snapshot["version"]: snapshot["snapshot"]["items"][0]["quantity"]
+                      for snapshot in report["history"]}
+        assert quantities[1] == 6 and quantities[2] == 5
         self.open_door_report(self.denis)
-        expect(self.dashboard(self.denis)).to_contain_text("Моя доля: 2 000")
+        expect(self.dashboard(self.denis)).to_contain_text(re.compile(r"Моя доля: 2\s000"))
         expect(self.get_button(self.denis, "Подтвердить")).to_be_visible()
         self.goto_dashboard(self.leader)
         self.open_object(self.leader)
@@ -356,7 +359,7 @@ class Crew:
         self.get_button(p, "Отклонить").click()
         expect(p.locator(".crew-notice")).to_have_text("Исправление отклонено.")
         expect(self.dashboard(p)).to_contain_text("Версия 2")
-        expect(self.dashboard(p)).to_contain_text("Моя доля: 2 000")
+        expect(self.dashboard(p)).to_contain_text(re.compile(r"Моя доля: 2\s000"))
         self.goto_dashboard(self.denis)
         self.open_notice(self.denis)
         expect(self.dashboard(self.denis)).to_contain_text("отклонил")
@@ -397,7 +400,7 @@ class Crew:
         for p, qty in ((self.denis, 11), (self.timur, 10)):
             self.open_report(p, self.group_kind)
             self.get_button(p, "Предложить исправление").click()
-            p.get_by_label("Количество, работа 1").fill(str(qty))
+            p.get_by_role("spinbutton", name="Количество, работа 1", exact=True).fill(str(qty))
         # Two independently entered proposals share the same report version.
         for p in (self.denis, self.timur):
             p.get_by_test_id("crew-save-report").click()
@@ -420,13 +423,17 @@ class Crew:
         p = self.vlad
         kind = "Связь QA"
         self.start_report(p, kind, 3)
-        p.context.set_offline(True)
-        try:
-            p.get_by_test_id("crew-save-report").click()
-            expect(p.locator(".crew-notice")).to_contain_text("Нет связи")
-            expect(p.get_by_label("Количество, работа 1")).to_have_value("3")
-        finally:
-            p.context.set_offline(False)
+        committed = []
+        def lose_after_commit(route):
+            response = route.fetch(timeout=20000)
+            committed.append(response.ok)
+            route.abort("internetdisconnected")
+        p.route(lambda u: urlsplit(u).path.endswith("/rpc/crew_save_report"),
+                lose_after_commit, times=1)
+        p.get_by_test_id("crew-save-report").click()
+        expect(p.locator(".crew-notice")).to_contain_text("Нет связи")
+        assert committed == [True]
+        expect(p.get_by_role("spinbutton", name="Количество, работа 1", exact=True)).to_have_value("3")
         self.submit_report(p)
         self.goto_dashboard(p)
         self.open_object(p)
