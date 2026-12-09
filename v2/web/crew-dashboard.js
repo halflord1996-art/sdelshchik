@@ -60,7 +60,7 @@ function errorText(e){
  return 'Не удалось выполнить действие. Проверь данные и подключение.';
 }
 export function setupCrewDashboard({mount,rpc,back,manage}){
- let ctx=null,state=null,view='home',activeObject=null,editor=null,refreshId=0,draft=null,linkedObject=null;
+ let ctx=null,state=null,view='home',activeObject=null,editor=null,refreshId=0,foregroundRefreshes=0,draft=null,linkedObject=null;
  const nav=h('nav',{class:'crew-bottom', 'aria-label':'Разделы бригады'});
  const content=h('div',{class:'crew-content'}), message=h('p',{class:'crew-notice',role:'status','aria-live':'polite'});
  const head=h('div',{class:'crew-head'});
@@ -86,7 +86,9 @@ export function setupCrewDashboard({mount,rpc,back,manage}){
   nav.replaceChildren(...sections.map(([key,title])=>button(title,()=>switchView(key),'',{'aria-current':(view===key||(key==='objects'&&view==='object'))?'page':'false'})));
  }
  async function refresh({quiet=false}={}){
-  if(!ctx)return;
+  // A background poll must not supersede the refresh after a saved change.
+  if(!ctx||(quiet&&foregroundRefreshes>0))return;
+  if(!quiet)foregroundRefreshes++;
   const ticket=++refreshId,id=ctx.id,user=ctx.user;
   try{
    const next=await rpc('crew_app_state',{p_crew:id},user);
@@ -96,6 +98,7 @@ export function setupCrewDashboard({mount,rpc,back,manage}){
    if(view!=='editor'&&(!quiet||['home','notifications','history'].includes(view)))paint();
    else refreshChrome();
   }catch(e){if(ticket===refreshId&&!quiet){say(errorText(e));if(!state)paint();}}
+  finally{if(!quiet)foregroundRefreshes--;}
  }
  function enter(next){
   const first=!ctx||ctx.id!==next.id||ctx.user!==next.user;

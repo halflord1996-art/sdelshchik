@@ -90,6 +90,7 @@ class Crew:
         self.kind = "Монтаж дверей"
         self.group_kind = "Запенивание"
         self.used_code = None
+        self.crew_created = False
 
     def capture_state(self, p, response):
         if urlsplit(response.url).path.endswith("/rpc/crew_app_state") and response.status == 200:
@@ -180,10 +181,11 @@ class Crew:
         if p.url != self.base + "lead" or not p.locator("#crew-form").is_visible():
             p.goto(self.base + "lead")
         expect(p.locator("#crew-form")).to_be_visible(timeout=25000)
-        if self.crew_name not in p.locator("#lead-crews").inner_text():
+        if not self.crew_created:
             p.locator("#crew-name").fill(self.crew_name)
             p.locator("#crew-form button").first.click()
         p.locator("#lead-crews").select_option(label=self.crew_name,timeout=25000)
+        self.crew_created = True
         p.locator("#invite-form button[type=submit]").click()
         expect(p.locator("#created-code")).to_be_visible(timeout=25000)
         return p.locator("#created-code").input_value()
@@ -345,13 +347,16 @@ class Crew:
         expect(p.locator(".crew-notice")).to_have_text("Исправление принято.")
         expect(self.dashboard(p)).to_contain_text("Версия 2")
         expect(self.dashboard(p)).to_contain_text(re.compile(r"Моя доля: 2\s000"))
-        report = self.door_report(p)
-        quantities = {snapshot["version"]: snapshot["snapshot"]["items"][0]["quantity"]
-                      for snapshot in report["history"]}
-        assert quantities[1] == 6 and quantities[2] == 5
+        self.dashboard(p).get_by_text("История изменений", exact=True).click()
+        time_history = self.dashboard(p).locator("details[open] .crew-card")
+        for version, count in ((1, 6), (2, 5)):
+            entry = time_history.filter(has_text=f"Версия {version}")
+            expect(entry).to_contain_text(f"{self.kind} — {count}")
         self.open_door_report(self.denis)
         expect(self.dashboard(self.denis)).to_contain_text(re.compile(r"Моя доля: 2\s000"))
-        expect(self.get_button(self.denis, "Подтвердить")).to_be_visible()
+        # Submitting a correction is the proposer's consent to that exact version.
+        expect(self.get_button(self.denis, "Подтвердить")).to_have_count(0)
+        expect(self.dashboard(self.denis)).to_contain_text("Денис QA · Подтверждено")
         self.goto_dashboard(self.leader)
         self.open_object(self.leader)
         expect(self.dashboard(self.leader)).to_contain_text("Осталось 65 шт.")
@@ -419,7 +424,9 @@ class Crew:
         expect(timur_proposal).to_contain_text("Устарело")
         expect(self.get_button(p, "Принять", scope=timur_proposal)).to_have_count(0)
         expect(self.dashboard(p)).to_contain_text("Версия 2")
-        for member in (self.denis, self.timur, self.fourth):
+        self.open_report(self.denis, self.group_kind)
+        expect(self.get_button(self.denis, "Подтвердить")).to_have_count(0)
+        for member in (self.timur, self.fourth):
             self.open_report(member, self.group_kind)
             expect(self.get_button(member, "Подтвердить")).to_be_visible()
 

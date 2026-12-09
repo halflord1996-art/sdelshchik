@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {totals,earnSummary,localDay} from '../web/crew-dashboard.js';
+import {totals,earnSummary,localDay,setupCrewDashboard} from '../web/crew-dashboard.js';
 
 test('object counts a collaborative report once across participant views',()=>{
  const r={id:'a',work_date:'2026-12-09',items:[{kind:'Установка дверей',quantity:6,unit:'шт.'}],participants:[{user_id:'one'},{user_id:'two'}]};
@@ -22,3 +22,23 @@ test('earnings take only own already split amounts and ignore unknown prices',()
  assert.deepEqual(earnSummary(jobs,'2026-12-09'),{today:240000,month:360000,unknown:2});
 });
 test('local working date is YYYY-MM-DD',()=>assert.equal(localDay(new Date(2026,0,9,23,11)),'2026-01-09'));
+
+test('a background focus poll cannot cancel the foreground refresh of a crew view',async()=>{
+ const original={document:globalThis.document,window:globalThis.window};
+ let focus,calls=0,resolve;
+ const node=()=>({append(){},replaceChildren(){},setAttribute(){},closest(){return null}});
+ globalThis.document={createElement:node};
+ globalThis.window={addEventListener(type,listener){if(type==='focus')focus=listener;},removeEventListener(){}};
+ const p=new Promise(done=>{resolve=done;});
+ const panel=setupCrewDashboard({mount:node(),rpc(){calls++;return p;},back(){},manage(){}});
+ try{
+  panel.enter({id:'crew',name:'QA',user:'actor',role:'lead'});
+  focus();focus();
+  assert.equal(calls,1);
+  resolve({my_user_id:'actor'});
+  await p;
+  focus();
+  assert.equal(calls,2);
+  await p;
+ }finally{panel.disconnected();Object.assign(globalThis,original);}
+});
