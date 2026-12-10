@@ -425,10 +425,19 @@ class Crew:
         expect(self.dashboard(p).locator(".crew-card").filter(has_text=kind)).to_have_count(1)
 
     def conflict(self):
-        for p in (self.denis, self.timur, self.fourth):
+        for p, person in ((self.denis, "Денис QA"), (self.timur, "Тимур QA"), (self.fourth, "Мастер 4 QA")):
             self.open_report(p, self.group_kind)
             self.get_button(p, "Подтвердить").click()
-            expect(p.locator(".crew-notice")).to_have_text("Работа подтверждена.")
+            # Verify persisted setup, not the transient status banner (covered in #19).
+            # The next refresh may race the write; repeat the read once, not the action.
+            for attempt in range(2):
+                self.open_report(p, self.group_kind)
+                try:
+                    expect(self.dashboard(p).get_by_text(f"{person} · Подтверждено", exact=True)).to_be_visible(timeout=5000)
+                    break
+                except AssertionError:
+                    if attempt:
+                        raise
         for p, qty in ((self.denis, 11), (self.timur, 10)):
             self.open_report(p, self.group_kind)
             self.get_button(p, "Предложить исправление").click()
@@ -447,6 +456,7 @@ class Crew:
         expect(timur_proposal).to_contain_text("Устарело")
         expect(self.get_button(p, "Принять", scope=timur_proposal)).to_have_count(0)
         expect(self.dashboard(p)).to_contain_text("Версия 2")
+        expect(self.dashboard(p).locator(".crew-list")).to_contain_text(self.group_kind + " — 11 шт.")
         self.open_report(self.denis, self.group_kind)
         expect(self.get_button(self.denis, "Подтвердить")).to_have_count(0)
         for member in (self.timur, self.fourth):
