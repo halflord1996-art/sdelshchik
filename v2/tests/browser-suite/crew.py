@@ -58,7 +58,7 @@ def run_crew(browser, url, scope, execute, context, run_label):
         prerequisites = {
             "11": ["10"], "12": ["11"], "13": ["12"], "14": ["10"], "15": ["11", "12", "14"],
             "16": ["15"], "17": ["15", "16"], "18": ["15"], "19": ["18"], "20": ["19"],
-            "21": ["20"], "22": ["21"], "23": ["15"], "24": ["11"], "25": ["15"],
+            "21": ["20"], "22": ["11", "12", "14"], "23": ["15"], "24": ["11"], "25": ["15"],
             "C1": ["13", "14"], "C2": ["14", "11"], "C3": ["16"], "C4": ["14", "11"], "C5": ["15"],
         }
         for ident, title in CASES:
@@ -330,14 +330,15 @@ class Crew:
         expect(p.locator(".crew-notice")).to_have_text("Работа подтверждена.")
         expect(self.dashboard(p)).to_contain_text("Денис QA · Подтверждено")
 
-    def propose(self, qty):
+    def propose(self, qty, *, kind=None):
         p = self.denis
-        self.open_door_report(p)
+        kind = kind or self.kind
+        self.open_report(p, kind)
         self.get_button(p, "Предложить исправление").click()
         p.get_by_role("spinbutton", name="Количество, работа 1", exact=True).fill(str(qty))
         p.get_by_test_id("crew-save-report").click()
         expect(p.locator(".crew-notice")).to_have_text("Предложение отправлено.")
-        expect(self.dashboard(p)).to_contain_text(f"Предлагается: {self.kind} — {qty}")
+        expect(self.dashboard(p)).to_contain_text(f"Предлагается: {kind} — {qty}")
 
     def accept(self):
         p = self.vlad
@@ -352,7 +353,7 @@ class Crew:
         for version, count in ((1, 6), (2, 5)):
             entry = time_history.filter(has_text=f"Версия {version}")
             expect(entry).to_contain_text(f"{self.kind} — {count}")
-        self.open_door_report(self.denis)
+        self.open_resolution_notice("принял(а) исправление", self.kind, 5)
         expect(self.dashboard(self.denis)).to_contain_text(re.compile(r"Моя доля: 2\s000"))
         # Submitting a correction is the proposer's consent to that exact version.
         expect(self.get_button(self.denis, "Подтвердить")).to_have_count(0)
@@ -361,17 +362,39 @@ class Crew:
         self.open_object(self.leader)
         expect(self.dashboard(self.leader)).to_contain_text("Осталось 65 шт.")
 
+    def open_resolution_notice(self, action, kind, current_qty):
+        p = self.denis
+        self.goto_dashboard(p)
+        expect(self.dashboard(p).get_by_role("button", name=re.compile(r"^Уведомления: [1-9]"))).to_be_visible()
+        self.open_notice(p)
+        card = self.dashboard(p).locator(".crew-new").filter(has_text=action).filter(has_text=kind)
+        expect(card).to_have_count(1)
+        expect(card).to_contain_text(self.object_name)
+        expect(card).to_contain_text(f"{kind} — {current_qty} шт.")
+        card.get_by_role("button", name="Открыть запись", exact=True).click()
+
     def reject(self):
-        self.propose(4)
         p = self.vlad
-        self.open_door_report(p)
-        self.get_button(p, "Отклонить").click()
+        kind = "Обмер для проверки отклонения QA"
+        self.start_report(p, kind, 7, people=["Денис QA"])
+        self.submit_report(p)
+        self.propose(4, kind=kind)
+        self.open_report(p, kind)
+        proposal = self.dashboard(p).locator(".crew-card").filter(has_text=f"Предлагается: {kind} — 4")
+        expect(proposal).to_contain_text(f"Было: {kind} — 7")
+        self.get_button(p, "Отклонить", scope=proposal).click()
         expect(p.locator(".crew-notice")).to_have_text("Исправление отклонено.")
-        expect(self.dashboard(p)).to_contain_text("Версия 2")
-        expect(self.dashboard(p)).to_contain_text(re.compile(r"Моя доля: 2\s000"))
-        self.goto_dashboard(self.denis)
-        self.open_notice(self.denis)
-        expect(self.dashboard(self.denis)).to_contain_text("отклонил")
+        p.reload()
+        self.open_report(p, kind)
+        expect(self.dashboard(p).get_by_text(re.compile(r" · Версия 1$"))).to_be_visible()
+        expect(self.dashboard(p).locator(".crew-list")).to_contain_text(f"{kind} — 7 шт.")
+        expect(self.dashboard(p)).to_contain_text(re.compile(r"Моя доля: 2\s800"))
+        expect(proposal).to_contain_text("Денис QA · Отклонено")
+        expect(self.get_button(p, "Отклонить", scope=proposal)).to_have_count(0)
+        self.open_resolution_notice("отклонил(а) исправление", kind, 7)
+        recipient = self.dashboard(self.denis)
+        expect(recipient.locator(".crew-list")).to_contain_text(f"{kind} — 7 шт.")
+        expect(recipient.locator(".crew-card").filter(has_text=f"Предлагается: {kind} — 4")).to_contain_text("Отклонено")
 
     def privacy(self):
         p = self.leader
