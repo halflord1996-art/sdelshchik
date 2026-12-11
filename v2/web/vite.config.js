@@ -1,4 +1,22 @@
-import {defineConfig} from 'vite';
+import {defineConfig,loadEnv} from 'vite';
 import {fileURLToPath} from 'node:url';
+import {releaseConfig} from './release-config.js';
+
 const page=name=>fileURLToPath(new URL(name,import.meta.url));
-export default defineConfig({base:'./',build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html')}}}});
+const root=page('.');
+export default defineConfig(({mode})=>{
+ const env={...loadEnv(mode,root,'VITE_'),...process.env};
+ if(mode==='live' && env.VITE_SDELSHCHIK_PROFILE?.trim()!=='production'){
+  throw new Error('Production deployment requires VITE_SDELSHCHIK_PROFILE=production and a separate Supabase project.');
+ }
+ const profile=env.VITE_SDELSHCHIK_PROFILE?.trim()||'test';
+ const deploy=profile==='production'
+  ? {VITE_PRODUCTION_SUPABASE_URL:env.VITE_PRODUCTION_SUPABASE_URL,VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY}
+  : {VITE_SUPABASE_URL:env.VITE_SUPABASE_URL,VITE_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY};
+ const selected={VITE_SDELSHCHIK_PROFILE:profile,...deploy};
+ releaseConfig(selected,'https://sdelshchik.ru/preview/team.html');
+ return {base:'./',define:{__SDEL_RUNTIME_CONFIG__:JSON.stringify(selected)},
+  plugins:[{name:'release-title',transformIndexHtml(html){return profile==='production'
+   ? html.replace('<title>Сдельщик · Тест</title>','<title>Сдельщик</title>') : html;}}],
+  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html')}}}};
+});

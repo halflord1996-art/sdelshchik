@@ -8,7 +8,7 @@ const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
 
 // Exercise the same local transaction and compatibility code as the page,
 // without a browser dependency. Interactive scenarios live in browser QA.
-function fixture(path = '/test-v2/', seed = {}) {
+function fixture(path = '/test-v2/', seed = {}, failBackup = false) {
   const values = new Map(Object.entries(seed));
   const elements = new Map();
   const element = () => ({
@@ -23,11 +23,13 @@ function fixture(path = '/test-v2/', seed = {}) {
     querySelectorAll: () => [],
   };
   const ctx = vm.createContext({
-    document: doc, location: {pathname:path},
+    document: doc, location: {pathname:path}, structuredClone,
     window: {scrollTo() {}},
     localStorage: {
       getItem: key => values.get(key) ?? null,
-      setItem(key, value) {if (ctx.failSaving && key === localKey) throw new Error('test quota');values.set(key, value)},
+      get length() {return values.size},
+      key: i => [...values.keys()][i] ?? null,
+      setItem(key, value) {if ((ctx.failSaving && key === localKey)||(failBackup && key.endsWith('-release-v2-backup-v1'))) throw new Error('test quota');values.set(key, value)},
     },
     alert() {}, confirm: () => true,
   });
@@ -96,4 +98,78 @@ test('archive import keeps an existing entry and avoids duplicating a conflictin
     const twice=mergeArchiveRows(once.merged,there);
     JSON.stringify([once.added,once.conflicts,once.merged.length,once.merged[0].date,twice.added])`);
   assert.deepEqual(JSON.parse(result),[1,1,2,'2026-12-01',0]);
+});
+
+const previewKey='sdelshchik-preview-v2';
+const backupKey=previewKey+'-release-v2-backup-v1';
+const doorDraftKey=previewKey+'-draft-'+encodeURIComponent('Монтаж дверей');
+const testKey='sdelshchik-test-v2-personal';
+const legacySample={
+  rates:[['Дверь','800','двер']],records:[
+    {date:'2026-12-01',rows:[{...row,p:'800'}],speech:'Старый комментарий'},
+    {date:'2026-12-02',id:'8',rows:[{...row,p:null}],site:'Клевер'},
+    {date:'2026-12-03',id:8,rows:[{...row,c:2}],site:'Клевер'},
+  ],
+  payments:[{date:'2026-12-04',amount:500}],
+};
+test('/preview/ takes a raw snapshot without modifying original journal/drafts and conserves legacy totals',()=>{
+  const journal=JSON.stringify(legacySample);
+  const draft=JSON.stringify({job:'Монтаж дверей',date:'2026-12-05',rows:[{...row,p:'800'}],speech:'Старый черновик'});
+  const other=previewKey+'-draft-'+encodeURIComponent('Электромонтаж');
+  const f=fixture('/preview/index.html',{[previewKey]:journal,[doorDraftKey]:draft,[other]:'raw draft',[testKey]:'testing only'});
+  assert.equal(f.run('storageBlocked'),false);
+  assert.equal(f.values.get(previewKey),journal);
+  assert.equal(f.values.get(doorDraftKey),draft);
+  assert.equal(f.values.get(testKey),'testing only');
+  assert.deepEqual(JSON.parse(f.values.get(backupKey)),{version:1,source:previewKey,journal,drafts:{[doorDraftKey]:draft,[other]:'raw draft'}});
+  assert.equal(f.run('jobRates()[0][1]'),800);
+  assert.equal(f.run('data.records.reduce((total,x)=>total+sum(x.rows),0)'),4800);
+  assert.equal(f.run('data.payments[0].amount'),500);
+  assert.equal(f.run('new Set(data.records.map(r=>r.id)).size'),3);
+  assert.equal(f.run("$('comment').value"),'Старый черновик');
+  assert.equal(f.run('rows[0].p'),800);
+  f.run("$('comment').value='Новая запись';saveDraft();save();");
+  assert.equal(f.saved().records.length,4);
+  assert.equal(f.saved().records[0].speech,'Старый комментарий');
+  assert.equal(f.saved().records.at(-1).speech,'Новая запись');
+  assert.equal(f.saved().records.at(-1).comment,'Новая запись');
+  assert.equal(JSON.parse(f.values.get(backupKey)).journal,journal);
+});
+test('draft edit of a unique string legacy identifier retains ownership of the original record',()=>{
+  const journal=JSON.stringify({...legacySample,records:legacySample.records.slice(0,2)});
+  const draft=JSON.stringify({job:'Монтаж дверей',editing:'8',date:'2026-12-02',site:'Клевер',rows:[{...row,p:'300'}],speech:'Исправление'});
+  const f=fixture('/preview/',{[previewKey]:journal,[doorDraftKey]:draft});
+  assert.equal(f.run('editing'),8);
+  f.run('save()');
+  assert.equal(f.saved().records.length,2);
+  assert.equal(f.saved().records.at(-1).id,8);
+  assert.equal(f.saved().records.at(-1).speech,'Исправление');
+  assert.equal(f.saved().records.at(-1).rows[0].p,300);
+});
+test('unknown journal format, failed backup, and ambiguous edit draft cannot overwrite originals',()=>{
+  const invalid=JSON.stringify({...legacySample,rates:[['Дверь','неизвестно','двер']]});
+  const bad=fixture('/preview/',{[previewKey]:invalid});
+  assert.equal(bad.run('storageBlocked'),true);
+  assert.equal(JSON.parse(bad.values.get(backupKey)).journal,invalid);
+  assert.equal(bad.values.get(previewKey),invalid);
+  const journal=JSON.stringify(legacySample);
+  const quota=fixture('/preview/',{[previewKey]:journal},true);
+  assert.equal(quota.run('storageBlocked'),true);
+  assert.equal(quota.run('migrationSnapshot.journal'),journal);
+  assert.equal(quota.values.get(previewKey),journal);
+  const draft=JSON.stringify({job:'Монтаж дверей',editing:'8',date:'2026-12-02',rows:[row]});
+  const amb=fixture('/preview/',{[previewKey]:journal,[doorDraftKey]:draft});
+  assert.equal(amb.run('protectedDrafts.has(activeJob)'),true);
+  amb.run('saveDraft();save()');
+  assert.equal(amb.values.get(doorDraftKey),draft);
+  assert.equal(amb.values.get(previewKey),journal);
+});
+test('a concurrent preview journal update cannot be overwritten by a stale tab',()=>{
+  const f=fixture('/preview/',{[previewKey]:JSON.stringify(legacySample)});
+  const updated=JSON.stringify({...legacySample,payments:[{date:'2026-12-04',amount:501}]});
+  f.values.set(previewKey,updated);
+  f.run(`rows=[${JSON.stringify(row)}];save();`);
+  assert.equal(f.values.get(previewKey),updated);
+  assert.equal(f.run('data.records.length'),3);
+  assert.equal(f.run('rows.length'),1);
 });

@@ -55,11 +55,11 @@ function errorText(e){
  if(/fetch|network|request failed|load failed|offline/i.test(s))return 'Нет связи. Проверь интернет и повтори отправку.';
  if(/version|conflict|stale|изменил|устарел/i.test(s))return 'Запись уже изменилась. Обнови данные и открой её снова.';
  if(/permission|denied|not allowed|forbidden|member|доступ/i.test(s))return 'У твоего аккаунта нет доступа к этому действию.';
- if(/find the function|not configured|not implemented|schema cache/i.test(s))return 'База теста ещё не обновлена. Данные не отправлены.';
+ if(/find the function|not configured|not implemented|schema cache/i.test(s))return 'База приложения ещё не обновлена. Данные не отправлены.';
  if(/^[А-Яа-яЁё]/.test(s))return s;
  return 'Не удалось выполнить действие. Проверь данные и подключение.';
 }
-export function setupCrewDashboard({mount,rpc,back,manage}){
+export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback}){
  let ctx=null,state=null,view='home',activeObject=null,editor=null,refreshId=0,foregroundRefreshes=0,draft=null,linkedObject=null;
  const nav=h('nav',{class:'crew-bottom', 'aria-label':'Разделы бригады'});
  const content=h('div',{class:'crew-content'}), message=h('p',{class:'crew-notice',role:'status','aria-live':'polite'});
@@ -71,7 +71,7 @@ export function setupCrewDashboard({mount,rpc,back,manage}){
  const member=id=>asArray(state?.members).find(m=>m.id===id);
  const myId=()=>state?.my_user_id??ctx?.user;
  const isLead=()=> (state?.my_role??ctx?.role)==='lead';
- const storage=type=>'sdelshchik-test-v2:crew:'+ctx.user+':'+ctx.id+':'+type;
+ const storage=type=>namespace+':crew:'+ctx.user+':'+ctx.id+':'+type;
  const actorReports=()=>asArray(state?.reports).filter(r=>r.owner_id===myId()||asArray(r.participants).some(x=>x.user_id===myId())).sort((a,b)=>b.work_date.localeCompare(a.work_date));
  const unread=()=>asArray(state?.notifications).filter(n=>!n.read_at).length;
  const focus=()=>content.querySelector('h2')?.focus({preventScroll:true});
@@ -195,7 +195,7 @@ export function setupCrewDashboard({mount,rpc,back,manage}){
   form.onsubmit=act(send,()=>rpc('crew_add_comment',{p_object:object.id,p_body:body.value.trim()},ctx.user),'Комментарий отправлен.');
   const comments=asArray(state.comments).filter(c=>c.object_id===object.id);
   const share=button('Ссылка на объект',async()=>{
-   const address=new URL('./team.html',location.href);address.searchParams.set('crew',ctx.id);address.searchParams.set('object',object.id);
+   const address=new URL('team.html',callback);address.searchParams.set('crew',ctx.id);address.searchParams.set('object',object.id);
    try{await navigator.clipboard.writeText(address.href);say('Скопировано. Ссылка не даёт доступ тем, кто не в бригаде.');}
    catch{window.prompt('Скопируй ссылку. Доступ только у участников бригады.',address.href);}
   },'quiet');

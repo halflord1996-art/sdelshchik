@@ -1,16 +1,20 @@
 import {createClient} from '@supabase/supabase-js';
 import {directions,listDirections,kindKey} from './directions.js';
 import {setupCrewDashboard} from './crew-dashboard.js';
+import {releaseConfig} from './release-config.js';
 import {needsSession,sessionRetry} from './session-retry.js';
 import {alreadyMemberText,crewView,membershipLabel} from './crew-view.js';
 import {entryPriceKey,lookupRate,parseRate,priceText,publicKind,rateKey} from './ledger.js';
 const $=id=>document.getElementById(id);
 const show=(id,yes)=>($(id).hidden=!yes);
 const msg=s=>($('status').textContent=s);
-const url=import.meta.env.VITE_SUPABASE_URL, key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-const callback=new URL('./',location.href).href;
-const isolatedPath=new URL(callback).pathname!=='/';
-const scopeKey=prefix=>isolatedPath?'sdelshchik-test-v2:'+prefix:prefix;
+let config,configError;
+try{
+ config=releaseConfig(__SDEL_RUNTIME_CONFIG__,location.href);
+}catch(e){configError=e.message;}
+const {production,url,key,callback,namespace,authStorageKey,guestPrefix=''}=config??{};
+const scopeKey=prefix=>guestPrefix+prefix;
+$('crew-release-label').textContent=production?'Бригада':'Тестовая версия · Бригада';
 const query=new URLSearchParams(location.search);
 const requested=query.get('open');
 const sharedCrew=query.get('crew'), sharedObject=query.get('object');
@@ -301,12 +305,12 @@ function openDashboard(id,object=null){
  dashboard.enter({id,user:actor.id,name:row.crews.name,role:row.role,object});
 }
 function form(id,run){$(id).onsubmit=async e=>{e.preventDefault();const controls=[...e.target.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);msg('');try{await run(e);}catch(e){msg(e.message);}finally{controls.forEach(b=>b.disabled=false);}};}
-if(!url||!key){msg('Тестовое подключение не настроено. Нужны URL Supabase и публичный ключ.');}
+if(configError||!url||!key){msg(configError??'Тестовое подключение не настроено. Нужны URL Supabase и публичный ключ.');}
 else{
- const client=createClient(url,key,{auth:{flowType:'pkce',autoRefreshToken:true,...(isolatedPath?{storageKey:'sdelshchik-test-v2-auth'}:{})}});
+ const client=createClient(url,key,{auth:{flowType:'pkce',autoRefreshToken:true,...(authStorageKey?{storageKey:authStorageKey}:{})}});
  runWithSession=sessionRetry(client);
  dashboard=setupCrewDashboard({
-  mount:$('dashboard-panel'),
+  mount:$('dashboard-panel'),namespace,callback,
   rpc:async (name,args,owner)=>{
    if(actor?.id!==owner)throw Error('Срок входа истёк.');
    const result=await runWithSession(owner,()=>client.rpc(name,args));
@@ -413,7 +417,7 @@ else{
   if(!current.data.session){
    const device=await client.auth.signInAnonymously();
    if(device.error){
-    if(device.error.code==='anonymous_provider_disabled')throw Error('Вход по коду пока не включён в тесте.');
+    if(device.error.code==='anonymous_provider_disabled')throw Error('Вход по коду пока не включён.');
     if(device.error.status===429)throw Error('Слишком много попыток. Попробуй позже.');
     error();
    }
@@ -438,6 +442,6 @@ else{
   if(r.error)error();clearCode();msg('Код отменён.');
  }catch(e){msg(e.message);}finally{b.disabled=false;}};
  $('copy-code').onclick=async ()=>{const input=$('created-code');try{await navigator.clipboard.writeText(input.value);msg('Код скопирован.');}catch{input.focus();input.select();input.setSelectionRange(0,input.value.length);msg('Код выделен. Скопируй его вручную.');}};
- $('leave-leader').onclick=async ()=>{const r=await client.auth.signOut({scope:'local'});if(r.error){crewResult('Не удалось выйти. Попробуй ещё раз.');return;}location.assign('./team.html?open=join');};
+ $('leave-leader').onclick=async ()=>{const r=await client.auth.signOut({scope:'local'});if(r.error){crewResult('Не удалось выйти. Попробуй ещё раз.');return;}location.assign(new URL('team.html?open=join',callback).href);};
  $('signout').onclick=async ()=>{const r=await client.auth.signOut();msg(r.error?'Не удалось выйти. Попробуй ещё раз.':'');};
 }
