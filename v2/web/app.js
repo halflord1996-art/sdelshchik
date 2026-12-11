@@ -1,6 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import {directions,listDirections,kindKey} from './directions.js';
 import {setupCrewDashboard} from './crew-dashboard.js';
+import {captchaControl,protectedDeviceAuth,protectedPasswordAuth} from './captcha.js';
 import {releaseConfig} from './release-config.js';
 import {needsSession,sessionRetry} from './session-retry.js';
 import {alreadyMemberText,crewView,membershipLabel} from './crew-view.js';
@@ -12,7 +13,7 @@ let config,configError;
 try{
  config=releaseConfig(__SDEL_RUNTIME_CONFIG__,location.href);
 }catch(e){configError=e.message;}
-const {production,url,key,callback,namespace,authStorageKey,guestPrefix=''}=config??{};
+const {production,url,key,callback,namespace,authStorageKey,turnstileSiteKey,guestPrefix=''}=config??{};
 const scopeKey=prefix=>guestPrefix+prefix;
 $('crew-release-label').textContent=production?'Бригада':'Тестовая версия · Бригада';
 const query=new URLSearchParams(location.search);
@@ -21,7 +22,7 @@ const sharedCrew=query.get('crew'), sharedObject=query.get('object');
 let processedShare=false;
 let firstRoute=true,crewMode=requested==='join'?'join':requested==='lead'?'lead':'choose',crewRows=[];
 let actor=null, recovery=false, renderGeneration=0;
-let runWithSession,dashboard,selectedCrew=null;
+let runWithSession,dashboard,selectedCrew=null,authCaptcha,joinCaptcha,hasAuthSession=false;
 const iconPaths={
  door:'M4 21h16M7 21V4h10v17M14 12h.01',
  bolt:'m13 2-8 12h6l-1 8 9-12h-6z',
@@ -84,6 +85,10 @@ function openDirection(id,client){
  $('work-qty').value='1';panel('work',true);preparePrices(client,'work');recent(client).catch(()=>msg('Не удалось загрузить записи.'));
 }
 function closeCatalog(){catalogOpen=false;show('catalog',false);$('toggle-catalog').setAttribute('aria-expanded','false');$('toggle-catalog').textContent='+ Добавить направление';$('direction-search').value='';}
+function syncCaptcha(){
+ authCaptcha?.show(!$('login').hidden);
+ joinCaptcha?.show(!hasAuthSession&&!$('workspace').hidden&&!$('crew-panel').hidden&&!$('join-form').hidden);
+}
 function paintAccess(){
  const local=!actor&&!loginRequested&&!!guest;
  const joining=!actor&&!loginRequested&&currentPanel==='crew';
@@ -92,6 +97,7 @@ function paintAccess(){
  show('workspace',viewReady&&!recovery&&(!!actor||local||joining));
  show('recovery',recovery);
  if(actor||local||joining)panel(currentPanel);
+ syncCaptcha();
  if(local){
   $('local-identity').textContent=guest.name;
   $('crew-summary').textContent='Если работаешь в команде, вступи по приглашению.';
@@ -110,6 +116,7 @@ function panel(which,focus=false){
  show('route-bar',which!=='dashboard');
  for(const id of ['home','work','history','rates']) $('tab-'+id).setAttribute('aria-current',which===id?'page':'false');
  show('go-home',which==='crew'||((which==='profile'||which==='home')&&!!actor&&!!crewRows.length));$('go-home').textContent=(!actor&&!guest)?'Назад':'Все направления';
+ syncCaptcha();
  if(focus&&which!=='dashboard'){const h=$(which==='profile'&&isGuest()?'local-profile':which+'-panel').querySelector('h2');h.tabIndex=-1;h.focus();}
 }
 function paintCrew(){
@@ -250,6 +257,10 @@ async function historyView(client){
 }
 
 function error(){throw Error('Не удалось выполнить действие. Проверь данные и подключение.');}
+function authError(e){
+ if(e?.code==='captcha_failed')throw Error('Сервер не подтвердил проверку безопасности. Дождись новой проверки и повтори.');
+ error();
+}
 async function render(client){
  const g=++renderGeneration;
  const {data}=await client.auth.getSession();if(g!==renderGeneration)return;
@@ -258,7 +269,7 @@ async function render(client){
  const deviceCrew=user?.is_anonymous?await membership(user.id):null;
  if(g!==renderGeneration)return;
  if(deviceCrew?.error){msg('Не удалось проверить бригаду. Попробуй обновить страницу.');return;}
- actor=deviceCrew&&!deviceCrew.data?.length?null:user;viewReady=true;
+ actor=deviceCrew&&!deviceCrew.data?.length?null:user;hasAuthSession=!!user;viewReady=true;
  if(actor?.id&&actor.id!==lastActorId){dashboard?.leave();selectedCrew=null;crewRows=[];crewResult();fetchedRates={};showLocalHistory=false;currentPanel=returnToCrew||actor.is_anonymous&&currentPanel==='crew'?'crew':'home';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
  if(firstRoute&&!recovery){
   firstRoute=false;
@@ -307,6 +318,9 @@ function openDashboard(id,object=null){
 function form(id,run){$(id).onsubmit=async e=>{e.preventDefault();const controls=[...e.target.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);msg('');try{await run(e);}catch(e){msg(e.message);}finally{controls.forEach(b=>b.disabled=false);}};}
 if(configError||!url||!key){msg(configError??'Тестовое подключение не настроено. Нужны URL Supabase и публичный ключ.');}
 else{
+ const createCaptcha=(slot,action)=>captchaControl({siteKey:turnstileSiteKey??__SDEL_RUNTIME_CONFIG__.VITE_TURNSTILE_SITE_KEY,required:production,root:$(slot+'-captcha'),mount:$(slot+'-captcha-widget'),status:$(slot+'-captcha-status'),retry:$(slot+'-captcha-retry'),action});
+ authCaptcha=createCaptcha('auth','crew_auth');
+ joinCaptcha=createCaptcha('join','crew_device_signup');
  const client=createClient(url,key,{auth:{flowType:'pkce',autoRefreshToken:true,...(authStorageKey?{storageKey:authStorageKey}:{})}});
  runWithSession=sessionRetry(client);
  dashboard=setupCrewDashboard({
@@ -391,19 +405,19 @@ else{
  });
  client.auth.onAuthStateChange(event=>{
   if(event==='PASSWORD_RECOVERY')recovery=true;
-  if(event==='SIGNED_OUT'){processedShare=false;dashboard.leave();selectedCrew=null;crewRows=[];crewMode='join';crewResult();returnToCrew=false;lastChoice=null;cloudChoices=[];fetchedRates={};rateRequest++;historyRequest++;closeCatalog();$('go-crew').textContent='Вступить по коду';recovery=false;loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
+  if(event==='SIGNED_OUT'){hasAuthSession=false;processedShare=false;dashboard.leave();selectedCrew=null;crewRows=[];crewMode='join';crewResult();returnToCrew=false;lastChoice=null;cloudChoices=[];fetchedRates={};rateRequest++;historyRequest++;closeCatalog();$('go-crew').textContent='Вступить по коду';recovery=false;loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
   setTimeout(()=>render(client).catch(()=>msg('Не удалось проверить вход.')),0);
  });
  form('auth-form',async e=>{
   const action=e.submitter?.value??'signin', email=$('email').value.trim(), password=$('password').value;
   if(!$('email').reportValidity())return;
   if(action==='reset'){
-   const r=await client.auth.resetPasswordForEmail(email,{redirectTo:callback});
-   if(r.error)error();msg('Если аккаунт существует, придёт письмо для сброса.');return;
+   const r=await protectedPasswordAuth(client.auth,authCaptcha,{action,email,callback});
+   if(r.error)authError(r.error);msg('Если аккаунт существует, придёт письмо для сброса.');return;
   }
   if(action==='signup'&&password.length<12)throw Error('Нужно не меньше 12 символов в пароле.');
-  const r=action==='signup'?await client.auth.signUp({email,password,options:{emailRedirectTo:callback}}):await client.auth.signInWithPassword({email,password});
-  if(r.error)error();$('password').value='';
+  const r=await protectedPasswordAuth(client.auth,authCaptcha,{action,email,password,callback});
+  if(r.error)authError(r.error);$('password').value='';
   if(action==='signup'&&!r.data.session)msg('Подтверди почту по письму и войди.');
  });
  form('recovery-form',async ()=>{const r=await client.auth.updateUser({password:$('new-password').value});if(r.error)error();$('new-password').value='';recovery=false;await render(client);msg('Пароль обновлён.');});
@@ -415,12 +429,13 @@ else{
   const current=await client.auth.getSession();
   if(current.error)error();
   if(!current.data.session){
-   const device=await client.auth.signInAnonymously();
+   const device=await protectedDeviceAuth(client.auth,joinCaptcha);
    if(device.error){
     if(device.error.code==='anonymous_provider_disabled')throw Error('Вход по коду пока не включён.');
     if(device.error.status===429)throw Error('Слишком много попыток. Попробуй позже.');
-    error();
+    authError(device.error);
    }
+   hasAuthSession=true;syncCaptcha();
   }
   const r=await client.rpc('join_crew_device_code',{p_code:code,p_name:name});
   if(r.error)error();

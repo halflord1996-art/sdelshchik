@@ -7,6 +7,7 @@ const prodRef='a'.repeat(20);
 const publicExample='sb_publishable_example_for_unit_testing';
 const production={
  VITE_SDELSHCHIK_PROFILE:'production',
+ VITE_TURNSTILE_SITE_KEY:'0xFixtureOnly1234567890123456',
  VITE_PRODUCTION_SUPABASE_URL:endpoint(prodRef),
  VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:publicExample,
  VITE_SUPABASE_URL:endpoint(KNOWN_TEST_PROJECT),
@@ -46,4 +47,13 @@ test('current hosted test preserves device sessions and draft names, and never s
  assert.notEqual(subpath.namespace,prod.namespace);
  assert.notEqual(subpath.authStorageKey,prod.authStorageKey);
  assert.notEqual(subpath.guestPrefix,prod.guestPrefix);
+});
+
+test('production requires a real-format public challenge key and refuses vendor demo keys',()=>{
+ const built=releaseConfig(production,href);
+ assert.equal(built.turnstileSiteKey,production.VITE_TURNSTILE_SITE_KEY);
+ for (const key of [undefined, '', '1x00000000000000000000AA','2x00000000000000000000AB','token string']) {
+  assert.throws(()=>releaseConfig({...production,VITE_TURNSTILE_SITE_KEY:key},href),/ключ Turnstile/);
+ }
+ assert.equal(releaseConfig({},'http://127.0.0.1:4173/team.html').turnstileSiteKey,null);
 });

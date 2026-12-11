@@ -1,0 +1,121 @@
+const SCRIPT_URL='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+const MAX_TOKEN_AGE_MS=5*60*1000;
+let loading;
+
+export function loadTurnstile() {
+ if(globalThis.turnstile?.render)return Promise.resolve(globalThis.turnstile);
+ if(loading)return loading;
+ loading=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src=SCRIPT_URL;
+  script.async=true;
+  const fail=()=>{
+   clearTimeout(timeout);
+   script.remove();
+   reject(Error('Проверка безопасности не загрузилась.'));
+  };
+  const timeout=setTimeout(fail,15000);
+  script.onerror=fail;
+  script.onload=()=>{
+   const api=globalThis.turnstile;
+   if(!api?.ready)return fail();
+   api.ready(()=>{
+    if(!api.render||!script.isConnected)return fail();
+    clearTimeout(timeout);resolve(api);
+   });
+  };
+  document.head.append(script);
+ }).catch(error=>{loading=null;throw error;});
+ return loading;
+}
+
+export function captchaControl({siteKey,required=false,root,mount,status,retry,action,load=loadTurnstile,clock=Date.now}){
+ const enabled=required||!!siteKey;
+ let active=false, generation=0, api=null, widget=null, token=null, receivedAt=0, pending=false;
+ const notice=(message,canRetry=false)=>{status.textContent=message;retry.hidden=!canRetry;};
+ const expire=()=>{token=null;receivedAt=0;};
+ const reset=()=>{
+  expire();
+  if(!active||!api||widget==null)return;
+  notice('Проверка безопасности…');
+  try{api.reset(widget);}catch{notice('Проверка безопасности недоступна.',true);}
+ };
+ const dispose=()=>{
+  generation++;expire();
+  if(api&&widget!=null){try{api.remove(widget);}catch{/* discard local state regardless */}}
+  api=null;widget=null;
+ };
+ const start=async()=>{
+  dispose();
+  const ticket=generation;
+  if(!siteKey){notice('Проверка безопасности не настроена.');return;}
+  notice('Загружаю проверку безопасности…');
+  try{
+   const next=await load();
+   if(ticket!==generation||!active)return;
+   api=next;
+   widget=api.render(mount,{
+    sitekey:siteKey,action,size:'flexible',language:'ru',
+    'response-field':false,'refresh-expired':'auto',
+    callback:value=>{
+     if(ticket!==generation||!active||pending)return;
+     if(typeof value==='string'&&value.trim()){token=value;receivedAt=clock();notice('Проверка пройдена.');}
+     else{expire();notice('Проверка не подтверждена.',true);}
+    },
+    'expired-callback':()=>{
+     if(ticket!==generation||!active)return;
+     expire();notice('Проверка обновляется. Повтори действие после проверки.',true);
+    },
+    'error-callback':()=>{
+     if(ticket!==generation||!active)return;
+     expire();notice('Проверка безопасности недоступна.',true);
+    },
+    'timeout-callback':()=>{
+     if(ticket!==generation||!active)return;
+     expire();notice('Время проверки истекло. Попробуй ещё раз.',true);
+    }
+   });
+   if(widget==null)throw Error('Виджет не создан');
+  }catch{
+   if(ticket===generation&&active){expire();notice('Проверка не загрузилась. Проверь интернет или настройки блокировки содержимого.',true);}
+  }
+ };
+ root.hidden=true;
+ retry.onclick=()=>{if(active&&!pending)void start();};
+ function show(wanted){
+  const next=enabled&&!!wanted;
+  if(next===active)return;
+  active=next;root.hidden=!active;
+  if(active)void start();
+  else dispose();
+ }
+ async function withToken(run){
+  if(!enabled)return run(undefined);
+  if(pending)throw Error('Дождись завершения текущего действия.');
+  if(!active||!token||widget==null)throw Error('Пройди проверку безопасности и попробуй снова.');
+  if(clock()-receivedAt>=MAX_TOKEN_AGE_MS){
+   reset();throw Error('Время проверки истекло. Попробуй снова после обновления проверки.');
+  }
+  const fresh=token;
+  pending=true;expire();
+  try{return await run(fresh);}
+  finally{
+   pending=false;
+   reset();
+  }
+ }
+ return {show,withToken};
+}
+
+// Supabase GoTrue verifies these tokens server-side. The recovery email request
+// supports captchaToken; updating the password requires the recovery session.
+export function protectedPasswordAuth(auth,gate,{action,email,password,callback}) {
+ return gate.withToken(captchaToken=>{
+  if(action==='reset')return auth.resetPasswordForEmail(email,{redirectTo:callback,captchaToken});
+  if(action==='signup')return auth.signUp({email,password,options:{emailRedirectTo:callback,captchaToken}});
+  return auth.signInWithPassword({email,password,options:{captchaToken}});
+ });
+}
+export function protectedDeviceAuth(auth,gate) {
+ return gate.withToken(captchaToken=>auth.signInAnonymously({options:{captchaToken}}));
+}

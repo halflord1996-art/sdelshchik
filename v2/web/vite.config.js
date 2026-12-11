@@ -13,7 +13,7 @@ export default defineConfig(({mode})=>{
  const deploy=profile==='production'
   ? {VITE_PRODUCTION_SUPABASE_URL:env.VITE_PRODUCTION_SUPABASE_URL,VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY}
   : {VITE_SUPABASE_URL:env.VITE_SUPABASE_URL,VITE_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY};
- const selected={VITE_SDELSHCHIK_PROFILE:profile,...deploy};
+ const selected={VITE_SDELSHCHIK_PROFILE:profile,VITE_TURNSTILE_SITE_KEY:env.VITE_TURNSTILE_SITE_KEY,...deploy};
  releaseConfig(selected,'https://sdelshchik.ru/preview/team.html');
  return {base:'./',define:{__SDEL_RUNTIME_CONFIG__:JSON.stringify(selected)},
   plugins:[{name:'release-title',transformIndexHtml(html){return profile==='production'

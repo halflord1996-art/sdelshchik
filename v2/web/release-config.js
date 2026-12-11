@@ -24,9 +24,13 @@ export function releaseConfig(env, href) {
  const callback=production?PRODUCTION_SITE:new URL('./',href).href;
  const url=(production?env.VITE_PRODUCTION_SUPABASE_URL:env.VITE_SUPABASE_URL)?.trim();
  const key=(production?env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY)?.trim();
+ const turnstileSiteKey=env.VITE_TURNSTILE_SITE_KEY?.trim()||null;
  const ref=projectRef(url);
  if(production){
   if(ref===KNOWN_TEST_PROJECT)throw Error('Рабочую версию нельзя подключить к тестовому Supabase.');
+  if(!turnstileSiteKey||!/^(?:0x)[A-Za-z0-9_-]{18,100}$/.test(turnstileSiteKey)){
+   throw Error('Для рабочей версии нужен действующий публичный ключ Turnstile, не демонстрационный.');
+  }
   if(!ref||url!==`https://${ref}.supabase.co`&&url!==`https://${ref}.supabase.co/`||!key||!validPublicKey(key,ref)){
    throw Error('Для рабочей версии нужны URL отдельного Supabase и его публичный ключ.');
   }
@@ -52,5 +56,5 @@ export function releaseConfig(env, href) {
   authStorageKey=namespace+':auth';
   guestPrefix=namespace+':';
  }
- return {production,url,key,callback,namespace,authStorageKey,guestPrefix};
+ return {production,url,key,callback,namespace,authStorageKey,guestPrefix,turnstileSiteKey};
 }
