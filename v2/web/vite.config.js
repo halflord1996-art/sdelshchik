@@ -18,5 +18,5 @@ export default defineConfig(({mode})=>{
  return {base:'./',define:{__SDEL_RUNTIME_CONFIG__:JSON.stringify(selected)},
   plugins:[{name:'release-title',transformIndexHtml(html){return profile==='production'
    ? html.replace('<title>Сдельщик · Тест</title>','<title>Сдельщик</title>') : html;}}],
-  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html')}}}};
+  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html'),feedback:page('./feedback.html')}}}};
 });

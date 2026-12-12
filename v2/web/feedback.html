@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обратная связь · Сдельщик</title><link rel="stylesheet" href="./style.css"></head>
+<body><main><header><p>Сдельщик 2.0</p><h1 id="page-title">Помочь улучшить приложение</h1><a style="color:inherit" id="back" href="./">Вернуться в приложение</a></header>
+<p id="feedback-status" role="status" aria-live="polite"></p>
+<section id="feedback-section" hidden>
+ <form id="feedback-form">
+  <label>Тема<select id="feedback-category" required><option value="">Выбери тему</option></select></label>
+  <label>Сообщение<textarea id="feedback-message" required maxlength="2000" rows="6" aria-describedby="feedback-privacy" style="width:100%;font:inherit"></textarea></label>
+  <p class="form-help" id="feedback-privacy">Данные из журнала и суммы заработка не отправляются автоматически. Не добавляй в сообщение пароли, финансовые данные и сведения о других людях.</p>
+  <label>Скриншот (необязательно)<input type="file" id="feedback-image" accept="image/png,image/jpeg,image/webp" aria-describedby="image-info"></label>
+  <p class="form-help" id="image-info">PNG, JPEG или WebP, до 5 МиБ. На картинке не должно быть сумм, записей о работах, кодов доступа или личных данных. Прикрепляй только то, что готов показать разработчику.</p>
+  <label id="image-confirm-wrap" hidden><input type="checkbox" id="image-confirm" style="min-height:auto;width:auto"> Я проверил(а) изображение и согласен(на) отправить его</label>
+  <div id="device-consent" hidden><label><input id="device-confirm" type="checkbox" style="min-height:auto;width:auto"> Создать защищённый вход для отправки на этом устройстве, без почты и вступления в бригаду</label></div>
+  <div id="feedback-captcha" hidden><div id="feedback-captcha-widget"></div><p class="form-help" id="feedback-captcha-status" role="status"></p><button id="feedback-captcha-retry" type="button" class="quiet" hidden>Обновить проверку</button></div>
+  <div id="login-link" hidden><p>Чтобы отправить отзыв, войди в аккаунт.</p><a href="./team.html?open=lead">Войти в «Сдельщик»</a></div>
+  <button class="primary" id="feedback-submit">Отправить отзыв</button>
+ </form>
+</section>
+<section id="feedback-admin" hidden>
+ <label>Статус<select id="admin-filter"><option value="">Все</option></select></label>
+ <button id="admin-back" type="button">Назад</button><button id="admin-more" type="button">Ещё</button>
+ <div id="admin-results"></div>
+</section>
+</main><script type="module" src="./feedback.js"></script></body></html>
