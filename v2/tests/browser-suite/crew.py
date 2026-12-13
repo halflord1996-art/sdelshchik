@@ -196,7 +196,7 @@ class Crew:
         p.goto(self.base + "join")
         p.locator("#join-name").fill(name)
         p.locator("#invite-code").fill(code)
-        p.locator("#join-form button").first.click()
+        p.locator("#join-form").get_by_role("button", name="Вступить", exact=True).click()
         expect(self.dashboard(p)).to_contain_text(self.crew_name, timeout=25000)
         self.used_code = code
 
@@ -206,7 +206,7 @@ class Crew:
         p.goto(self.base + "join")
         p.locator("#join-name").fill("Посторонний QA")
         p.locator("#invite-code").fill(self.used_code)
-        p.locator("#join-form button").first.click()
+        p.locator("#join-form").get_by_role("button", name="Вступить", exact=True).click()
         expect(p.locator("#status")).to_contain_text("Код неверный, просрочен или уже использован.", timeout=15000)
         expect(p.locator("#join-form")).to_be_visible()
         expect(p.locator("#crew-membership")).to_be_hidden()
