@@ -18,11 +18,10 @@ export function loadTurnstile() {
   script.onerror=fail;
   script.onload=()=>{
    const api=globalThis.turnstile;
-   if(!api?.ready)return fail();
-   api.ready(()=>{
-    if(!api.render||!script.isConnected)return fail();
-    clearTimeout(timeout);resolve(api);
-   });
+   // With async api.js, the load event is the readiness signal.
+   // Calling Turnstile.ready here throws for async/deferred scripts.
+   if(typeof api?.render!=='function'||!script.isConnected)return fail();
+   clearTimeout(timeout);resolve(api);
   };
   document.head.append(script);
  }).catch(error=>{loading=null;throw error;});

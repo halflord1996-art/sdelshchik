@@ -97,3 +97,25 @@ test('passes one correct form-scoped token through Supabase SDK for every protec
   ['signInAnonymously',{options:{captchaToken:'device'}}]
  ]);
 });
+
+test('async Turnstile script is usable on load without calling ready', async () => {
+ const {loadTurnstile}=await import('../web/captcha.js?loader-regression');
+ const previousDocument=globalThis.document, previousWidget=globalThis.turnstile;
+ let appended;
+ globalThis.turnstile=undefined;
+ globalThis.document={
+  createElement(tag){assert.equal(tag,'script');return {isConnected:false,remove(){this.isConnected=false;}};},
+  head:{append(script){appended=script;script.isConnected=true;}}
+ };
+ try {
+  const request=loadTurnstile();
+  assert.equal(loadTurnstile(),request);
+  assert.equal(appended.async,true);
+  globalThis.turnstile={render(){},ready(){assert.fail('async script rejects ready');}};
+  appended.onload();
+  assert.equal(await request,globalThis.turnstile);
+ } finally {
+  globalThis.document=previousDocument;
+  globalThis.turnstile=previousWidget;
+ }
+});
