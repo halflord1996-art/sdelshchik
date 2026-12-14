@@ -190,4 +190,26 @@ async function restore(e){
     alert('Добавлено записей: '+records.added+', выплат: '+payments.added+(conflicts?'. С совпавшими номерами сохранены отдельные копии: '+conflicts+'.':'.'));
   }catch{alert('Не удалось прочитать файл. Текущие данные не изменены.')}finally{input.value=''}
 }
-if(!fresh){if(!Object.hasOwn(data.jobs,activeJob))activeJob=Object.keys(data.jobs)[0]||door;loadDraft()}picks();render();if(fresh){try{const p=JSON.parse((!isStagingPath&&localStorage.getItem('sdelshchik-v2-personal-v1')));if(typeof p?.name==='string')$('firstName').value=p.name.slice(0,80)}catch{}for(const n of [door,...Object.keys(templates)]){const b=document.createElement('button');b.textContent=n;b.onclick=()=>openJob(n);$('welcomeJobs').append(b)}tab('welcome')}else{if(!Object.hasOwn(data.jobs,activeJob))activeJob=Object.keys(data.jobs)[0]||door;picks();tab(rows.length||protectedDrafts.has(activeJob)?'day':'home')}booting=false;if(isLegacyPreview&&(migrationSnapshot?.journal!=null||Object.keys(migrationSnapshot?.drafts||{}).length))$('legacyBackup').hidden=false;</script></html>
+if(!fresh){if(!Object.hasOwn(data.jobs,activeJob))activeJob=Object.keys(data.jobs)[0]||door;loadDraft()}picks();render();if(fresh){try{const p=JSON.parse((!isStagingPath&&localStorage.getItem('sdelshchik-v2-personal-v1')));if(typeof p?.name==='string')$('firstName').value=p.name.slice(0,80)}catch{}for(const n of [door,...Object.keys(templates)]){const b=document.createElement('button');b.textContent=n;b.onclick=()=>openJob(n);$('welcomeJobs').append(b)}tab('welcome')}else{if(!Object.hasOwn(data.jobs,activeJob))activeJob=Object.keys(data.jobs)[0]||door;picks();tab(rows.length||protectedDrafts.has(activeJob)?'day':'home')}booting=false;if(isLegacyPreview&&(migrationSnapshot?.journal!=null||Object.keys(migrationSnapshot?.drafts||{}).length))$('legacyBackup').hidden=false;</script><!-- Cloudflare Web Analytics -->
+<script>
+(() => {
+  // Count public entry pages only; keep sign-in callbacks and object deep links out of analytics.
+  if(location.protocol !== 'https:' || location.hostname !== 'sdelshchik.ru' || location.hash) return;
+  const team = location.pathname === '/preview/team.html';
+  if(!team && !['/', '/index.html', '/preview/', '/preview/index.html'].includes(location.pathname)) return;
+  const seen = new Set();
+  for(const [name,value] of new URLSearchParams(location.search)) {
+    if(seen.has(name)) return;
+    seen.add(name);
+    if(name === 'utm_source' && value === 'chatgpt.com') continue;
+    if(team && name === 'open' && ['lead','join','records'].includes(value)) continue;
+    return;
+  }
+  const beacon = document.createElement('script');
+  beacon.type = 'module';
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.setAttribute('data-cf-beacon', '{"token":"1da8f3bf34a34d45b83c93b82b46e4cd"}');
+  document.head.appendChild(beacon);
+})();
+</script>
+</html>
