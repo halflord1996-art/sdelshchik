@@ -1,4 +1,26 @@
-<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#214332"><title>Сдельщик 2.0</title>  <script type="module" crossorigin src="./assets/team-DCEMc-Vi.js"></script>
+<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#214332"><title>Сдельщик 2.0</title>
+<!-- Cloudflare Web Analytics -->
+<script>
+(() => {
+  // Count public entry pages only; keep sign-in callbacks and object deep links out of analytics.
+  if(location.protocol !== 'https:' || location.hostname !== 'sdelshchik.ru' || location.hash) return;
+  const team = location.pathname === '/preview/team.html';
+  if(!team && !['/', '/index.html', '/preview/', '/preview/index.html'].includes(location.pathname)) return;
+  const seen = new Set();
+  for(const [name,value] of new URLSearchParams(location.search)) {
+    if(seen.has(name)) return;
+    seen.add(name);
+    if(name === 'utm_source' && value === 'chatgpt.com') continue;
+    if(team && name === 'open' && ['lead','join','records'].includes(value)) continue;
+    return;
+  }
+  const beacon = document.createElement('script');
+  beacon.type = 'module';
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.setAttribute('data-cf-beacon', '{"token":"1da8f3bf34a34d45b83c93b82b46e4cd"}');
+  document.head.appendChild(beacon);
+})();
+</script>  <script type="module" crossorigin src="./assets/team-Dyc9Vf1j.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/team-CroihuZ5.css">
 </head><body><main>
 <header><p id="crew-release-label">Бригада</p><h1>Сдельщик 2.0</h1><a style="color:inherit" href="./">Личный «Сдельщик»</a></header>
@@ -24,26 +46,4 @@
 <div id="crew-login-box" hidden><p>Хочешь создать свою бригаду?</p><button id="crew-login" type="button" class="quiet">Вход для руководителя</button></div><div id="crew-account-controls" hidden>
 <form id="crew-form"><label>Новая бригада<input id="crew-name" maxlength="100" required></label><button>Создать бригаду</button></form>
 <form id="invite-form" hidden><h3>Пригласить участника</h3><p class="form-help">Здесь только бригады, которыми ты руководишь.</p><label>Бригада<select id="lead-crews"></select></label><label>Роль<select id="invite-role"><option value="master">Мастер</option></select></label><button type="submit" class="primary">Создать новый код</button><button id="cancel-code" type="button">Отменить действующий код</button><p class="form-help">Код одноразовый, действует 24 часа. Новый код отменяет предыдущий.</p><div id="code-label" hidden><label>Код для участника<input id="created-code" readonly></label><button type="button" id="copy-code">Скопировать код</button></div></form></div>
-</section><div id="dashboard-panel" hidden></div></div></main><!-- Cloudflare Web Analytics -->
-<script>
-(() => {
-  // Count public entry pages only; keep sign-in callbacks and object deep links out of analytics.
-  if(location.protocol !== 'https:' || location.hostname !== 'sdelshchik.ru' || location.hash) return;
-  const team = location.pathname === '/preview/team.html';
-  if(!team && !['/', '/index.html', '/preview/', '/preview/index.html'].includes(location.pathname)) return;
-  const seen = new Set();
-  for(const [name,value] of new URLSearchParams(location.search)) {
-    if(seen.has(name)) return;
-    seen.add(name);
-    if(name === 'utm_source' && value === 'chatgpt.com') continue;
-    if(team && name === 'open' && ['lead','join','records'].includes(value)) continue;
-    return;
-  }
-  const beacon = document.createElement('script');
-  beacon.type = 'module';
-  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
-  beacon.setAttribute('data-cf-beacon', '{"token":"1da8f3bf34a34d45b83c93b82b46e4cd"}');
-  document.head.appendChild(beacon);
-})();
-</script>
-</body></html>
+</section><div id="dashboard-panel" hidden></div></div></main></body></html>
