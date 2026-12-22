@@ -1,0 +1,25 @@
+/* Company controls inherit the original green mobile design. */
+.v3-panel{min-width:0}
+.v3-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.v3-number{min-width:0;background:#e4efe1;border:1px solid #d5e0d6;border-radius:12px;padding:10px;overflow-wrap:anywhere}
+.v3-number p{margin:0 0 3px}
+.v3-number strong{font-size:clamp(1rem,4vw,1.3rem);line-height:1.25}
+.v3-link-result{margin:12px 0;padding:12px;border:1px solid #91b68d;border-radius:12px;background:#e4efe1;overflow-wrap:anywhere}
+.v3-link-result input{width:100%;font-size:.85rem;background:#fff}
+.v3-link-result p{margin-block:4px}
+.v3-payment-form,.v3-object-admin details{border:1px solid #d5e0d6;border-radius:10px;padding:0 10px 8px}
+.v3-panel button,.v3-object-admin button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.v3-panel form label,.v3-object-admin form label{min-width:0}
+.v3-panel [role=status]{overflow-wrap:anywhere}
+@media(max-width:330px){.v3-summary-grid{grid-template-columns:1fr}}
+.v3-quick-periods{display:flex;flex-wrap:wrap;gap:5px;margin-block:8px}
+.v3-quick-periods button{margin:0;flex:1 1 84px}
+.v3-quick-periods button[aria-pressed=true]{background:#286342;color:white}
+.v3-person-focus,.v3-payment-preview{border:1px solid #b8cdbb;background:#f5f8f2;border-radius:12px;padding:10px;margin:10px 0;overflow-wrap:anywhere}
+.v3-person-focus{scroll-margin:16px}
+.v3-payment-preview p{margin:2px 0}
+.v3-payment-preview:empty{display:none}
+.v3-membership-change,.v3-payment-cancel{border-inline-start:3px solid #d7b09b;padding-inline-start:10px}
+.v3-warning{color:#7a3418;font-weight:650}
+.v3-cancelled{background:#f1f3ef;border-inline-start:4px solid #9ba69c}
+.v3-payment-applied{color:#205d39}

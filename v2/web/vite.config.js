@@ -16,7 +16,11 @@ export default defineConfig(({mode})=>{
  const selected={VITE_SDELSHCHIK_PROFILE:profile,VITE_TURNSTILE_SITE_KEY:env.VITE_TURNSTILE_SITE_KEY,...deploy};
  releaseConfig(selected,'https://sdelshchik.ru/preview/team.html');
  return {base:'./',define:{__SDEL_RUNTIME_CONFIG__:JSON.stringify(selected)},
-  plugins:[{name:'release-title',transformIndexHtml(html){return profile==='production'
-   ? html.replace('<title>Сдельщик · Тест</title>','<title>Сдельщик</title>') : html;}}],
-  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html')}}}};
+  plugins:[{name:'release-title',transformIndexHtml(html){if(profile==='test-v3')return html
+   .replace(/<title>[^<]*<\/title>/,'<title>Сдельщик 3.0 · Тест</title><meta name="sdel-release" content="test-v3">')
+   .replace('<h1>Сдельщик 2.0</h1>','<h1>Сдельщик 3.0</h1>')
+   .replace('⚒ Сдельщик</h1>','⚒ Сдельщик 3.0 · Тест</h1>')
+   .replaceAll('Вступить по коду</a>','Вступить по приглашению</a>');
+   return profile==='production'?html.replace('<title>Сдельщик · Тест</title>','<title>Сдельщик</title>'):html;}}],
+  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html'),...(profile==='test-v3'?{feedback:page('./feedback.html'),former:page('./former.html')}:{})}}}};
 });

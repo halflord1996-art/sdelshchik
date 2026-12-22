@@ -1,4 +1,5 @@
 export const KNOWN_TEST_PROJECT = 'mfrlvfcizyzdasvlifde';
+export const KNOWN_PRODUCTION_PROJECT = 'qewjvqdjuqjwrxiemjie';
 export const PRODUCTION_SITE = 'https://sdelshchik.ru/preview/';
 
 function projectRef(endpoint) {
@@ -19,13 +20,15 @@ function validPublicKey(key, ref) {
 
 export function releaseConfig(env, href) {
  const profile=env.VITE_SDELSHCHIK_PROFILE?.trim()||'test';
- if(profile!=='test'&&profile!=='production')throw Error('Неизвестный профиль приложения. Допустимы test и production.');
+ if(!['test','test-v3','production'].includes(profile))throw Error('Неизвестный профиль приложения.');
+ const v3=profile==='test-v3';
  const production=profile==='production';
  const callback=production?PRODUCTION_SITE:new URL('./',href).href;
  const url=(production?env.VITE_PRODUCTION_SUPABASE_URL:env.VITE_SUPABASE_URL)?.trim();
  const key=(production?env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY)?.trim();
  const turnstileSiteKey=env.VITE_TURNSTILE_SITE_KEY?.trim()||null;
  const ref=projectRef(url);
+ if(v3&&ref===KNOWN_PRODUCTION_PROJECT)throw Error('Тестовую версию 3.0 нельзя подключить к рабочей базе.');
  if(production){
   if(ref===KNOWN_TEST_PROJECT)throw Error('Рабочую версию нельзя подключить к тестовому Supabase.');
   if(!turnstileSiteKey||!/^(?:0x)[A-Za-z0-9_-]{18,100}$/.test(turnstileSiteKey)){
@@ -43,6 +46,10 @@ export function releaseConfig(env, href) {
   namespace='sdelshchik-production-v2:'+ref;
   authStorageKey=namespace+':auth';
   guestPrefix=namespace+':';
+ }else if(v3){
+  namespace='sdelshchik-test-v3:'+(ref??'unconfigured');
+  authStorageKey=namespace+':auth';
+  guestPrefix=namespace+':';
  }else if(ref===KNOWN_TEST_PROJECT){
   // Retain already enrolled devices and drafts on the currently hosted test site.
   namespace='sdelshchik-test-v2';
@@ -56,5 +63,5 @@ export function releaseConfig(env, href) {
   authStorageKey=namespace+':auth';
   guestPrefix=namespace+':';
  }
- return {production,url,key,callback,namespace,authStorageKey,guestPrefix,turnstileSiteKey};
+ return {production,v3,url,key,callback,namespace,authStorageKey,guestPrefix,turnstileSiteKey};
 }

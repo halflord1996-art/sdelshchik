@@ -15,3 +15,13 @@
 5. Не сливать изменения в рабочую ветку и не настраивать DNS без явного одобрения владельца. Отчёт и код тестовой версии обновлять в тестовой ветке.
 
 Вход мастера привязан к браузеру. Код используется один раз, действует 24 часа и не служит паролем существующего аккаунта. Прежде чем передавать тестовую ссылку, убедитесь, что она открывается без ChatGPT, а тестовые записи идут в отдельную базу.
+
+## Separate test build 3.0 (2026-12-22)
+From v2:
+- npm ci
+- npm test
+- Set VITE_SDELSHCHIK_PROFILE=test-v3, VITE_SUPABASE_URL to the isolated project and its VITE_SUPABASE_PUBLISHABLE_KEY. Keep credentials out of Git. The production ref is rejected in V3.
+- npm run build and serve web/dist as an HTTPS static site in a separate folder or host.
+- Apply migrations in order to the TEST project; V3 company and finance migrations are additive and preserve 2.0 history. Configure Supabase Auth's allowed redirect URLs for the test origin.
+- Lead signs up with email/password, creates company. Master makes a fresh device session using a single-use invitation. The worker alone keeps a recoverable one-time secret. See V3-COMPANY.md and V3-FINANCE.md.
+- Re-run the independent browser/DB suite and the leader/dashboard UI test suites. Test fixtures never enter the working database.
