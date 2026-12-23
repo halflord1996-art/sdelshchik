@@ -908,7 +908,8 @@ class BrowserScenario:
             expect(new.locator('#dashboard-panel')).to_be_visible()
             newbox=self.dashboard(new)
             # A transferred session needs its own fresh backup link.
-            expect(newbox.get_by_role('button',name='Настроить восстановление',exact=True)).to_be_visible()
+            expect(newbox.get_by_role('heading',name='Восстановление доступа',exact=True)).to_be_visible()
+            expect(newbox.get_by_role('button',name='Создать код восстановления',exact=True)).to_be_visible()
             nav(new,'Финансы');expect(new.locator('#dashboard-panel').get_by_text(re.compile(r'1[\s\u00a0\u202f]?400')).first).to_be_visible()
             denied(lambda:self.db.rpc(self.master,'v3_finance_state',p_crew=self.crew))
             assert token not in new.evaluate('JSON.stringify(localStorage)') and token not in new.evaluate('JSON.stringify(sessionStorage)')

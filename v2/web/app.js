@@ -1,5 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {authFetch,authNetworkError} from './auth-network.js';
+import {recoveryCallback,scrubAuthCallback,recoveryMessage,recoverySessionId} from './auth-recovery.js';
 import {parseAccessToken,fragmentInvite,fragmentRecovery} from './v3-access.js';
 import {directions,listDirections,kindKey} from './directions.js';
 import {setupCrewDashboard} from './crew-dashboard.js';
@@ -30,19 +31,32 @@ function accessMode(){
  $('join-name').required=legacy;$('invite-code').required=legacy;$('v3-token').required=v3&&!legacy;
  if(v3){
   $('join-title').textContent=mode==='recover'?'Восстановить доступ':'Вступить в компанию';
+  $('join-form').querySelector('button.primary').textContent=mode==='recover'?'Восстановить доступ':'Вступить';
   $('v3-access-help').textContent=mode==='recover'?'Вставь свою личную сохранённую ссылку или код. Работы и расчёты будут перенесены на этот телефон; старый доступ к этой компании закроется. Код одноразовый.':mode==='invite'?'Приглашение создаёт личный профиль в компании с заданным руководителем именем. Подключайся только на своём устройстве. После входа сохрани личную ссылку восстановления.':'Короткий код действует 24 часа.';
  }
  return mode;
 }
 // Email confirmation and password recovery may return directly to team.html.
 const callbackParams=new URLSearchParams(location.hash.slice(1));
-const returningFromAuth=query.has('code')||query.has('error_description')||callbackParams.has('access_token')||callbackParams.has('refresh_token')||callbackParams.has('error_description');
-if(returningFromAuth&&!query.has('open')){query.set('open','lead');history.replaceState(history.state,'',location.pathname+'?'+query.toString()+location.hash);}
+const recoveryLink=v3?recoveryCallback(location.href):null;
+let recoveryToken=recoveryLink?.token??null,recoveryVerified=false,recoveryFailure=!!recoveryLink&&!recoveryToken,recoveryIdentity=null;
+const callbackError=['error','error_code','error_description'].some(k=>query.has(k)||callbackParams.has(k));
+const returningFromAuth=!!recoveryLink||query.has('code')||callbackError||callbackParams.has('access_token')||callbackParams.has('refresh_token');
+const originalCode=query.has('code');
+if(returningFromAuth){
+ query.set('open','lead');
+ if(recoveryLink||callbackError)history.replaceState(history.state,'',scrubAuthCallback(location.href));
+ else history.replaceState(history.state,'',location.pathname+'?'+query.toString()+location.hash);
+}
+const recoveryKey=(authStorageKey??namespace??'sdelshchik')+':password-recovery-ui';
+function saveRecoveryMarker(session){try{const id=recoverySessionId(session);if(id)sessionStorage.setItem(recoveryKey,id);else sessionStorage.removeItem(recoveryKey);}catch{}}
+function clearRecoveryMarker(){try{sessionStorage.removeItem(recoveryKey);}catch{}}
+function hasRecoveryMarker(session){try{const id=recoverySessionId(session);return !!id&&sessionStorage.getItem(recoveryKey)===id;}catch{return false;}}
 const requested=query.get('open');
 const sharedCrew=query.get('crew'), sharedObject=query.get('object');
 let processedShare=false;
-let firstRoute=true,crewMode=requested==='join'?'join':requested==='lead'?'lead':'choose',crewRows=[];
-let actor=null, recovery=false, renderGeneration=0;
+let firstRoute=true,recordsRoutePending=requested==='records',crewMode=requested==='join'?'join':requested==='lead'?'lead':'choose',crewRows=[];
+let actor=null, recovery=!!recoveryLink||callbackError, renderGeneration=0;
 let runWithSession,dashboard,selectedCrew=null,authCaptcha,joinCaptcha,hasAuthSession=false;
 const iconPaths={
  door:'M4 21h16M7 21V4h10v17M14 12h.01',
@@ -117,6 +131,8 @@ function paintAccess(){
  show('login',viewReady&&!actor&&loginRequested&&!recovery);
  show('workspace',viewReady&&!recovery&&(!!actor||local||joining));
  show('recovery',recovery);
+ show('recovery-check',recovery&&!!recoveryToken&&!recoveryVerified);
+ show('recovery-form',recovery&&recoveryVerified&&!recoveryFailure);
  if(actor||local||joining)panel(currentPanel);
  syncCaptcha();
  if(local){
@@ -254,7 +270,7 @@ async function historyView(client){
   let rows, prices={};
   if(local)rows=[...(guest?.entries??[])].reverse();
   else{
-   const r=await runWithSession(owner,()=>client.from('work_entries').select('id,kind,quantity,work_date').eq('owner_id',owner).order('work_date',{ascending:false}).order('created_at',{ascending:false}).limit(50));
+   const r=await runWithSession(owner,()=>client.from('work_entries').select('id,kind,quantity,work_date').eq('owner_id',owner).is('object_id',null).order('work_date',{ascending:false}).order('created_at',{ascending:false}).limit(50));
    if(r.error)throw Error();rows=r.data;
    if(rows.length){
     const rates=await runWithSession(owner,()=>client.from('personal_finance').select('item_key,amount_kopecks').eq('owner_id',owner).in('item_key',rows.map(x=>entryPriceKey(x.id))));
@@ -280,7 +296,7 @@ async function historyView(client){
 
 function error(){throw Error('Не удалось выполнить действие. Проверь данные и подключение.');}
 function authError(e){
- if(v3&&(e?.code==='over_email_send_rate_limit'||e?.status===429))throw Error('Слишком много попыток или запросов писем. Подожди и повтори позже.');
+ if(v3&&(e?.code==='over_email_send_rate_limit'||e?.status===429))throw Error('Слишком много запросов или попыток входа. Подожди и повтори позже.');
  if(authNetworkError(e))throw Error('Сервер входа не ответил. Проверь интернет и повтори после новой проверки безопасности.');
  if(e?.code==='captcha_failed')throw Error('Сервер не подтвердил проверку безопасности. Дождись новой проверки и повтори.');
  error();
@@ -290,6 +306,9 @@ async function render(client,session=undefined){
  const result=session===undefined?await client.auth.getSession():{data:{session}};if(g!==renderGeneration)return;
  if(result.error){msg('Не удалось проверить вход. Попробуй снова.');return;}
  const user=result.data.session?.user??null;
+ if(!recovery&&hasRecoveryMarker(result.data.session)){recovery=true;recoveryVerified=true;recoveryIdentity=recoverySessionId(result.data.session);}
+ if(recoveryVerified&&(!recoveryIdentity||recoveryIdentity!==recoverySessionId(result.data.session))){recoveryVerified=false;recoveryFailure=true;recoveryIdentity=null;clearRecoveryMarker();msg('Вход изменился или истёк. Запроси новую ссылку восстановления пароля.');}
+ if(recovery){dashboard?.leave();viewReady=true;paintAccess();return;}
  const membership=id=>runWithSession(id,()=>client.from('crew_members').select('role,crews(id,name)').eq('user_id',id).eq('active',true));
  const deviceCrew=user?.is_anonymous?await membership(user.id):null;
  if(g!==renderGeneration)return;
@@ -302,9 +321,14 @@ async function render(client,session=undefined){
    currentPanel='crew';
    if(!actor&&requested==='lead'){returnToCrew=true;loginRequested=true;}
   }
-  if(requested==='records'&&(actor||guest))currentPanel='history';
+  // A corporate deep link is never a request for the personal history.
+  if(requested==='records')currentPanel='crew';
  }
- lastActorId=actor?.id??null;cards(client);paintAccess();
+ lastActorId=actor?.id??null;cards(client);
+ // The corporate route must wait for membership, including after a login or
+ // a recovered device identity; do not flash an empty personal journal.
+ if(recordsRoutePending&&actor&&!recovery){viewReady=false;msg('Загружаю компании и корпоративный журнал…');}
+ paintAccess();
  if(currentPanel==='history'&&!recovery)historyView(client);
  if(!actor||recovery){dashboard?.leave();return;}
  $('identity').textContent=actor.is_anonymous?(v3?'Вход мастера. Код восстановления доступен из кабинета компании.':'Вход по коду на этом устройстве. Восстановление на другом телефоне пока не настроено.'):actor.email;
@@ -313,7 +337,8 @@ async function render(client,session=undefined){
   runWithSession(actor.id,()=>client.from('profiles').select('name').eq('id',actor.id).maybeSingle()),
   deviceCrew??membership(actor.id)
  ]);if(g!==renderGeneration)return;
- if(profile.error||crew.error){msg('Не удалось загрузить профиль или бригады.');return;}
+ if(profile.error||crew.error){msg('Не удалось загрузить профиль или бригады. Обнови страницу и повтори.');return;}
+ if(recordsRoutePending){viewReady=true;currentPanel='crew';paintAccess();}
  $('display-name').value=profile.data?.name??guest?.name??'';
  const rows=crew.data.filter(x=>x.crews);crewRows=rows;
  $('crews').textContent=membershipLabel(rows)||'Самостоятельный режим';
@@ -328,6 +353,9 @@ async function render(client,session=undefined){
   processedShare=true;
   if(rows.some(x=>x.crews.id===sharedCrew))openDashboard(sharedCrew,sharedObject);
   else msg('Этот объект недоступен для текущего аккаунта.');
+ }else if(recordsRoutePending){
+  if(rows.length===1)openDashboard(rows[0].crews.id,null,false,true);
+  else {panel('crew');msg(rows.length?'Выбери компанию, чтобы открыть корпоративный журнал.':'У тебя пока нет компании. Вступи по приглашению или войди как руководитель.');}
  }else if(v3&&rows.length===1&&currentPanel==='crew'&&['lead','join'].includes(requested))openDashboard(rows[0].crews.id);
  else if(rows.length&&currentPanel==='home'&&(!requested||requested==='crew'))openDashboard(rows[0].crews.id);
  else if(currentPanel==='dashboard'){
@@ -335,11 +363,12 @@ async function render(client,session=undefined){
   else panel('crew');
  }
 }
-function openDashboard(id,object=null,restoreAccess=false){
+function openDashboard(id,object=null,restoreAccess=false,records=false){
  const row=crewRows.find(x=>x.crews.id===id);
  if(!actor||!row)return;
+ const openRecords=(records||recordsRoutePending)&&(!v3||row.role!=='lead');recordsRoutePending=false;
  selectedCrew=id;msg('');panel('dashboard');
- dashboard.enter({id,user:actor.id,name:row.crews.name,role:row.role,object,anonymous:actor.is_anonymous===true});
+ dashboard.enter({id,user:actor.id,name:row.crews.name,role:row.role,object,initialView:openRecords?'history':undefined,anonymous:actor.is_anonymous===true});
  if(restoreAccess&&v3&&row.role!=='lead')dashboard.showRecovery();
 }
 function form(id,run){$(id).onsubmit=async e=>{e.preventDefault();const controls=[...e.target.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);msg('');try{await run(e);}catch(e){msg(e.message);}finally{controls.forEach(b=>b.disabled=false);}};}
@@ -350,15 +379,18 @@ else{
  joinCaptcha=createCaptcha('join','crew_device_signup');
  const client=createClient(url,key,{global:{fetch:authFetch(url,{deadlineMs:v3?30000:15000})},auth:{flowType:'pkce',autoRefreshToken:true,...(authStorageKey?{storageKey:authStorageKey}:{})}});
  runWithSession=sessionRetry(client);
- dashboard=setupCrewDashboard({
-  mount:$('dashboard-panel'),namespace,callback,v3,
-  rpc:async (name,args,owner)=>{
+ const callRPC=async (name,args,owner)=>{
    if(actor?.id!==owner)throw Error('Срок входа истёк.');
-   const result=await runWithSession(owner,()=>client.rpc(name,args));
+   const result=await runWithSession(owner,()=>{const request=client.rpc(name,args);return name==='v3_dashboard_state'?request.abortSignal(AbortSignal.timeout(15000)):request;});
    if(actor?.id!==owner)throw Error('Срок входа истёк.');
    if(result.error)throw result.error;
    return result.data;
-  },
+  };
+ dashboard=setupCrewDashboard({
+  mount:$('dashboard-panel'),namespace,callback,v3,rpc:callRPC,
+  // V3 reads must share a database snapshot: four separate requests could
+  // otherwise straddle a concurrent edit and disagree on quantity and pay.
+  snapshot:v3?(id,owner)=>callRPC('v3_dashboard_state',{p_crew:id},owner):undefined,
   back:()=>panel('profile',true),
   manage:()=>{crewMode=crewRows.find(x=>x.crews.id===selectedCrew)?.role==='lead'?'lead':'join';panel('crew',true);
    const select=$('lead-crews');
@@ -388,7 +420,7 @@ else{
   $('crew-form').querySelector('label').firstChild.textContent='Название компании / бригады';
   $('crew-form').querySelector('button').textContent='Создать компанию';
   $('join-mode').onchange=()=>{ $('v3-token').value='';crewResult();accessMode(); };
-  if(personalInvite||personalRecovery){$('join-mode').value=personalInvite?'invite':'recover';$('v3-token').value=personalInvite??personalRecovery;}
+  if(personalInvite||personalRecovery){$('join-mode').value=personalInvite?'invite':'recover';$('v3-token').value=personalInvite??personalRecovery;if(personalRecovery)$('join-mode').disabled=true;}
   else if(requested==='join'&&query.get('access')==='recover')$('join-mode').value='recover';
  }
  accessMode();
@@ -455,12 +487,35 @@ else{
   if(currentPanel==='history')historyView(client);
   msg(priceSaved?'Работа сохранена. Смотри в «Истории».':'Работа сохранена, но цену записать не удалось. Не добавляй работу повторно.');
  });
+ let authBoot=true;
  client.auth.onAuthStateChange((event,session)=>{
-  if(event==='PASSWORD_RECOVERY')recovery=true;
-  if(event==='SIGNED_OUT'){hasAuthSession=false;processedShare=false;dashboard.leave();selectedCrew=null;crewRows=[];crewMode='join';crewResult();returnToCrew=false;lastChoice=null;cloudChoices=[];fetchedRates={};rateRequest++;historyRequest++;closeCatalog();$('go-crew').textContent=v3?'Вступить по приглашению':'Вступить по коду';recovery=false;loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
+  if(event==='PASSWORD_RECOVERY'&&recoverySessionId(session)){recovery=true;recoveryToken=null;recoveryVerified=true;recoveryIdentity=recoverySessionId(session);recoveryFailure=false;saveRecoveryMarker(session);}
+  if(event==='SIGNED_OUT'){recordsRoutePending=requested==='records';hasAuthSession=false;processedShare=false;dashboard.leave();selectedCrew=null;crewRows=[];crewMode='join';crewResult();returnToCrew=false;lastChoice=null;cloudChoices=[];fetchedRates={};rateRequest++;historyRequest++;closeCatalog();$('go-crew').textContent=v3?'Вступить по приглашению':'Вступить по коду';recoveryFailure=recoveryVerified||recoveryFailure;recovery=!!recoveryToken||recoveryFailure;recoveryVerified=false;recoveryIdentity=null;clearRecoveryMarker();if(recoveryFailure)msg('Срок входа истёк. Запроси новую ссылку восстановления пароля.');loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
   // Use the emitted session; defer database work outside the auth callback.
-  setTimeout(()=>render(client,session).catch(()=>msg('Не удалось проверить вход.')),0);
+  if(!authBoot)setTimeout(()=>render(client,session).catch(()=>msg('Не удалось проверить вход.')),0);
  });
+ // The PKCE code can only be exchanged from the requesting browser. Legacy email
+ // links opened elsewhere must fail visibly, not silently display ordinary login.
+ client.auth.initialize().then(async result=>{
+  authBoot=false;
+  if(callbackError||recoveryFailure){recovery=true;recoveryFailure=true;recoveryVerified=false;msg(recoveryMessage({status:400}));}
+  else if(originalCode&&(result?.error||new URLSearchParams(location.search).has('code'))){
+   history.replaceState(history.state,'',scrubAuthCallback(location.href));recovery=true;recoveryFailure=true;recoveryVerified=false;
+   msg('Не удалось открыть ссылку подтверждения. Если это сброс пароля, запроси новое письмо; старые ссылки работают только в браузере, где запросили письмо.');
+  }else if(recoveryToken)msg('');
+  await render(client);
+ }).catch(()=>{authBoot=false;msg('Не удалось проверить вход. Проверь интернет и повтори.');});
+ $('recovery-restart').onclick=()=>clearRecoveryMarker();
+ $('recovery-verify').onclick=async()=>{
+  const b=$('recovery-verify');if(!recoveryToken||b.disabled)return;
+  b.disabled=true;msg('Проверяем одноразовую ссылку…');
+  try{
+   const result=await client.auth.verifyOtp({token_hash:recoveryToken,type:'recovery'});
+   if(result.error){const code=result.error.code;if(code==='otp_expired'||[400,401,403].includes(result.error.status)){recoveryToken=null;recoveryFailure=true;paintAccess();}msg(recoveryMessage(result.error));return;}
+   if(!recoverySessionId(result.data.session)){recoveryToken=null;recoveryFailure=true;paintAccess();msg(recoveryMessage({status:400}));return;}
+   recoveryToken=null;recoveryVerified=true;recoveryIdentity=recoverySessionId(result.data.session);recoveryFailure=false;recovery=true;saveRecoveryMarker(result.data.session);paintAccess();msg('Ссылка подтверждена. Укажи новый пароль.');$('new-password').focus();
+  }catch{msg(recoveryMessage({status:0}));}finally{b.disabled=false;}
+ };
  form('auth-form',async e=>{
   const action=e.submitter?.value??'signin', email=$('email').value.trim(), password=$('password').value;
   if(!$('email').reportValidity())return;
@@ -482,7 +537,15 @@ else{
    if($('status').textContent==='Входим…'||$('status').textContent==='Создаём аккаунт…')msg('');
   }
  });
- form('recovery-form',async ()=>{const r=await client.auth.updateUser({password:$('new-password').value});if(r.error)error();$('new-password').value='';recovery=false;await render(client);msg('Пароль обновлён.');});
+ form('recovery-form',async ()=>{
+  if(!recovery||!recoveryVerified)throw Error('Сначала подтверди ссылку восстановления.');
+  const current=await client.auth.getSession();
+  if(current.error||!recoveryIdentity||recoveryIdentity!==recoverySessionId(current.data.session)){recoveryVerified=false;recoveryFailure=true;recoveryIdentity=null;clearRecoveryMarker();paintAccess();throw Error('Вход изменился или истёк. Запроси новую ссылку восстановления пароля.');}
+  const r=await client.auth.updateUser({password:$('new-password').value});
+  if(r.error){if(r.error.code==='same_password')throw Error('Новый пароль должен отличаться от прежнего.');if(r.error.code==='weak_password')throw Error('Новый пароль слишком простой. Выбери более надёжный.');if(authNetworkError(r.error))throw Error('Сервер не подтвердил смену пароля. Проверь интернет и попробуй войти с новым паролем.');if(r.error.status===401||r.error.status===403){recoveryVerified=false;recoveryFailure=true;clearRecoveryMarker();paintAccess();throw Error(recoveryMessage(r.error));}authError(r.error);}
+  $('new-password').value='';recovery=false;recoveryVerified=false;recoveryIdentity=null;clearRecoveryMarker();
+  returnToCrew=true;crewMode='lead';currentPanel='crew';await render(client);msg('Пароль обновлён.');
+ });
  form('profile-form',async ()=>{const r=await client.from('profiles').upsert({id:actor.id,name:$('display-name').value.trim()});if(r.error)error();msg('Имя сохранено.');});
  form('crew-form',async ()=>{const r=await client.rpc(v3?'v3_create_company':'create_crew',{p_name:$('crew-name').value});if(r.error)error();$('crew-name').value='';await render(client);if(v3&&selectedCrew!==r.data)openDashboard(r.data);msg(v3?'Компания создана.':'Бригада создана.');});
  form('join-form',async ()=>{
@@ -507,11 +570,11 @@ else{
   if(r.error)error();
   if(r.data?.status==='limited')throw Error('Слишком много попыток. Попробуй через 15 минут.');
   if(mode==='recover'&&r.data?.status==='already_member'&&!r.data.crew_id)throw Error('В этом браузере уже есть другой профиль мастера. Для переноса используй свой браузер на новом устройстве без другого профиля.');
-  if(!['joined','recovered','already_member'].includes(r.data?.status))throw Error(mode==='recover'?'Код восстановления неверный, просрочен или использован.':'Приглашение неверное, просрочено или использовано. Попроси новое у руководителя.');
+  if(!(mode==='recover'?['recovered','already_member']:['joined','already_member']).includes(r.data?.status))throw Error(mode==='recover'?'Код восстановления неверный, просрочен или использован.':'Приглашение неверное, просрочено или использовано. Попроси новое у руководителя.');
   const already=r.data.status==='already_member';
   $('invite-code').value='';$('v3-token').value='';currentPanel='crew';await render(client);
   if(already){crewResult(alreadyMemberText(crewRows,r.data.crew_id));if(v3&&r.data.crew_id)openDashboard(r.data.crew_id);}
-  else {if(currentPanel!=='dashboard'||selectedCrew!==r.data.crew_id)openDashboard(r.data.crew_id);msg(mode==='recover'?'Доступ восстановлен. Сохрани новую ссылку восстановления.':v3?(r.data.name?'Ты в компании: '+r.data.name+'. Сохрани личную ссылку восстановления.':'Ты в компании. Сохрани личную ссылку восстановления.'):'Ты в бригаде.');}
+  else {if(currentPanel!=='dashboard'||selectedCrew!==r.data.crew_id)openDashboard(r.data.crew_id,null,mode==='recover');else if(mode==='recover')dashboard.showRecovery();msg(mode==='recover'?'Доступ восстановлен. Сохрани новую ссылку восстановления.':v3?(r.data.name?'Ты в компании: '+r.data.name+'. Сохрани личную ссылку восстановления.':'Ты в компании. Сохрани личную ссылку восстановления.'):'Ты в бригаде.');}
  });
  const clearCode=()=>{show('code-label',false);$('created-code').value='';};
  $('lead-crews').onchange=clearCode;

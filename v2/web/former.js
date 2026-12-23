@@ -2,11 +2,12 @@ import {createClient} from '@supabase/supabase-js';
 import {releaseConfig} from './release-config.js';
 import {authFetch} from './auth-network.js';
 import {priceText} from './ledger.js';
+import {displayValue,financePeriod,financePeriodTotals} from './v3-leader.js';
 const $=id=>document.getElementById(id);
 const say=t=>$('former-status').textContent=t;
-const money=v=>Number.isSafeInteger(Number(v))?priceText(Number(v)):'—';
+const money=v=>(typeof v==='number'||typeof v==='string'&&/^-?\d+$/.test(v))&&Number.isSafeInteger(Number(v))?priceText(Number(v)):'—';
 const h=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
-const date=v=>String(v??'').slice(0,10).split('-').reverse().join('.');
+const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}/.test(v)?v.slice(0,10).split('-').reverse().join('.'):'—';
 const statuses={pending:'Ожидает подтверждения',confirmed:'Подтверждена',disputed:'Оспорена',cancelled:'Отменена',canceled:'Отменена'};
 const panel=$('former-finance'), select=$('former-company');
 async function setup(){
@@ -16,11 +17,11 @@ async function setup(){
  const initial=await client.auth.getSession();
  const user=initial.data.session?.user;
  if(initial.error||!user){say('Открой эту страницу на устройстве, где ты входил в прежнюю компанию.');return;}
- let generation=0;
+ let generation=0;const savedPeriods=new Map();
  const rpc=async(name,args={})=>{const result=await client.rpc(name,args);if(result.error)throw Error('Не удалось выполнить действие. Проверь интернет и доступ.');return result.data;};
  const companies=await rpc('v3_former_companies');
  if(!Array.isArray(companies)||!companies.length){say('Нет завершённых членств в компаниях для этого аккаунта.');return;}
- select.replaceChildren(...companies.map(x=>new Option(x.company_name,x.crew_id)));
+ select.replaceChildren(...companies.map(x=>new Option(displayValue(x.company_name,'Компания'),x.crew_id)));
  $('former-pick').hidden=false;
  async function render(){
   const ticket=++generation,crew=select.value;
@@ -35,11 +36,25 @@ async function setup(){
     h('p','Получено: '+money(own.paid_kopecks)+' · Ожидает: '+money(own.pending_kopecks)+' · Оспорено: '+money(own.disputed_kopecks)));
    if(Number(own.balance_kopecks)<0)overview.append(h('p','Аванс / переплата: '+money(-Number(own.balance_kopecks))));
    overview.append(h('p','Доступ только к собственным итогам прежней компании. Новые работы вносить нельзя.','form-help'));
+   const periodSection=h('section'), periodSummary=h('div'), selectPeriod=h('select');
+   for(const [key,label] of [['all','Всё время'],['day','День'],['week','Неделя'],['month','Месяц'],['year','Год']])selectPeriod.append(new Option(label,key));
+   selectPeriod.value=savedPeriods.get(crew)||'all';
+   const drawPeriod=()=>{
+    savedPeriods.set(crew,selectPeriod.value);
+    const t=financePeriodTotals(result,{...financePeriod(selectPeriod.value),member:user.id});
+    const lines=[['Задолженность на начало периода',t.opening_debt],['Аванс на начало периода',t.opening_advance],['Заработано за период',t.earned],
+     ['Начислено к оплате',t.accrued],['Подтверждённые выплаты',t.paid],['Ожидают подтверждения',t.pending],['Оспоренные выплаты',t.disputed],
+     ['Задолженность на конец периода',t.closing_debt],['Аванс на конец периода',t.closing_advance]];
+    periodSummary.replaceChildren(...lines.map(([label,value])=>h('p',label+': '+money(value))));
+   };
+   const periodLabel=h('label','Период расчёта');periodLabel.append(selectPeriod);
+   periodSection.append(h('h2','Расчёт за выбранный период'),periodLabel,h('p','По датам работ и выплат с учётом их текущего статуса. История ниже показана за всё время.'),periodSummary);
+   selectPeriod.onchange=drawPeriod;drawPeriod();
    const payments=h('section');payments.append(h('h2','Выплаты'));
    for(const entry of result.payments??[]){
     if(entry.user_id!==user.id)continue;
     const card=h('article',null,'crew-card');
-    card.append(h('h3','−'+money(entry.amount_kopecks)),h('p',date(entry.paid_on)+' · '+(statuses[entry.status]??entry.status)),h('p',entry.note??''));
+    card.append(h('h3','−'+money(entry.amount_kopecks)),h('p',date(entry.paid_on)+' · '+(statuses[entry.status]??'Статус не указан')),h('p',displayValue(entry.note,'')));
     if(['pending','disputed'].includes(entry.status)){
      const note=h('textarea');note.placeholder='Комментарий (необязательно)';note.maxLength=280;
      const accept=h('button','Деньги получил','primary'),dispute=h('button','Оспорить выплату');
@@ -56,12 +71,12 @@ async function setup(){
    const history=h('section');history.append(h('h2','Начисления'));
    for(const entry of result.accruals??[]){
     if(entry.user_id!==user.id)continue;
-    const card=h('article',null,'crew-card');card.append(h('h3','+'+money(entry.amount_kopecks)),h('p',date(entry.work_date)+' · '+(entry.object_name??'Работа')),h('p',entry.status==='confirmed'?'Согласовано':'Ожидает согласования'));
-    for(const item of entry.items??[])card.append(h('p',item.kind+' — '+item.quantity+' '+item.unit+(item.rate_kopecks==null?' · Стоимость не согласована':' · '+money(item.rate_kopecks)+'/ед.')));
+    const card=h('article',null,'crew-card');card.append(h('h3','+'+money(entry.amount_kopecks)),h('p',date(entry.work_date)+' · '+displayValue(entry.object_name,'Работа')),h('p',entry.status==='confirmed'?'Согласовано':'Ожидает согласования'));
+    for(const item of entry.items??[])card.append(h('p',displayValue(item.kind,'Работа')+' — '+displayValue(item.quantity)+' '+displayValue(item.unit,'')+(item.rate_kopecks==null?' · Стоимость не согласована':' · '+money(item.rate_kopecks)+'/ед.')));
     history.append(card);
    }
    if(!history.querySelector('article'))history.append(h('p','Начислений пока нет.'));
-   panel.replaceChildren(overview,payments,history);say('');
+   panel.replaceChildren(overview,periodSection,payments,history);say('');
   }catch(e){if(ticket===generation){panel.replaceChildren();say(e.message);}}
  }
  select.onchange=render;$('former-refresh').onclick=render;

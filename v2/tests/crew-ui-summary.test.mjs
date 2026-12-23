@@ -26,8 +26,8 @@ test('local working date is YYYY-MM-DD',()=>assert.equal(localDay(new Date(2026,
 test('a background focus poll cannot cancel the foreground refresh of a crew view',async()=>{
  const original={document:globalThis.document,window:globalThis.window};
  let focus,calls=0,resolve;
- const node=()=>({append(){},replaceChildren(){},setAttribute(){},closest(){return null}});
- globalThis.document={createElement:node};
+ const node=()=>({append(){},replaceChildren(){},setAttribute(){},addEventListener(){},removeEventListener(){},querySelector(){return null;},contains(){return false;},closest(){return null}});
+ globalThis.document={createElement:node,visibilityState:'visible',activeElement:null,addEventListener(){},removeEventListener(){}};
  globalThis.window={addEventListener(type,listener){if(type==='focus')focus=listener;},removeEventListener(){}};
  const p=new Promise(done=>{resolve=done;});
  const panel=setupCrewDashboard({mount:node(),rpc(){calls++;return p;},back(){},manage(){}});

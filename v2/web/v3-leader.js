@@ -1,11 +1,20 @@
 // Leader/company views. All permission-sensitive reads and writes use V3 RPCs;
 // the backend remains the authority. No HTML injection or local financial ledger.
 import {priceText,publicKind} from './ledger.js';
+import {actorLabel,objectLabel} from './company-labels.js';
 
 const arr=x=>Array.isArray(x)?x:[];
-const n=x=>Number.isSafeInteger(Number(x))&&x!=null&&x!==''?Number(x):0;
-const amount=x=>x!=null&&x!==''&&Number.isSafeInteger(Number(x))?priceText(Number(x)):'—';
-const dateText=d=>d?.slice(0,10)?.split('-').reverse().join('.')??'—';
+export const displayValue=(x,fallback='—')=>{
+ if(typeof x==='number')return Number.isFinite(x)?String(x):fallback;
+ if(typeof x!=='string')return fallback;
+ const trimmed=x.trim();
+ return !trimmed||/^(?:null|undefined|NaN|\[object Object\])$/i.test(trimmed)?fallback:x;
+};
+const integer=x=>(typeof x==='number'||typeof x==='string'&&/^-?\d+$/.test(x))&&Number.isSafeInteger(Number(x))?Number(x):null;
+const n=x=>integer(x)??0;
+const amount=x=>integer(x)!=null?priceText(integer(x)):'—';
+const dateText=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}/.test(d)?d.slice(0,10).split('-').reverse().join('.'):'—';
+const kindText=x=>displayValue(publicKind(displayValue(x,'Работа')),'Работа');
 const auditDate=d=>d&&!Number.isNaN(Date.parse(d))?new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'}).format(new Date(d)):'—';
 const localISO=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 const today=()=>localISO(new Date());
@@ -22,10 +31,51 @@ const rubInput=x=>x==null?'':String(n(x)/100).replace('.',',');
 const moneyFields={type:'text',inputmode:'decimal',maxlength:'18',placeholder:'0,00'};
 const payStatuses={pending:'Ожидает подтверждения',confirmed:'Подтверждена',accepted:'Подтверждена',disputed:'Оспорена',rejected:'Оспорена',cancelled:'Отменена'};
 const proposalStatuses={pending:'Ожидает согласования',accepted:'Согласована',confirmed:'Согласована',rejected:'Отклонена',disputed:'Оспорена',superseded:'Устарела'};
-const nameOf=m=>m?.name||'Мастер';
+const nameOf=m=>displayValue(m?.name,m?.role==='lead'?'Руководитель':'Мастер');
 const debtText=value=>n(value)>0?'долг '+amount(n(value)):n(value)<0?'аванс / переплата '+amount(-n(value)):'задолженности нет';
 const memberRows=(company,state)=>Array.isArray(company?.members)?company.members:arr(state?.members);
-const matches=(date,start,end)=>(!start||String(date??'')>=start)&&(!end||String(date??'')<=end);
+const validDate=date=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date));
+const matches=(date,start,end)=>validDate(date)&&(!start||date>=start)&&(!end||date<=end);
+const paidDate=x=>x.paid_on??x.payment_date;
+const accrued=x=>['confirmed','accrued'].includes(x.status);
+const paid=x=>['confirmed','accepted'].includes(x.status);
+// Compute from the current authorized, complete server ledger. Use work_date
+// and paid_on as effective dates. Pending/disputed amounts never reduce debt.
+// Each worker's debt and advance stay separate; never net one worker's advance
+// against another worker. Payments cannot be assigned to an object.
+export function financePeriodTotals(finance,{member='',start='',end=''}={}){
+ if(start&&!validDate(start)||end&&!validDate(end)||start&&end&&start>end)throw Error('Проверь даты периода.');
+ const rows=new Map();
+ const get=id=>{
+  if(!rows.has(id))rows.set(id,{opening:0,closing:0,earned:0,accrued:0,paid:0,pending:0,disputed:0});
+  return rows.get(id);
+ };
+ const selected=x=>!member||x.user_id===member;
+ for(const a of arr(finance.accruals).filter(selected)){
+  if(!validDate(a.work_date))continue;
+  const t=get(a.user_id),value=n(a.amount_kopecks);
+  if(start&&a.work_date<start&&accrued(a))t.opening+=value;
+  if(matches(a.work_date,start,end)){t.earned+=value;if(accrued(a))t.accrued+=value;}
+ }
+ for(const p of arr(finance.payments).filter(selected)){
+  const date=paidDate(p);if(!validDate(date))continue;
+  const t=get(p.user_id),value=n(p.amount_kopecks);
+  if(start&&date<start&&paid(p))t.opening-=value;
+  if(matches(date,start,end)){
+   if(paid(p))t.paid+=value;
+   else if(p.status==='pending')t.pending+=value;
+   else if(['disputed','rejected'].includes(p.status))t.disputed+=value;
+  }
+ }
+ const totals={opening_debt:0,opening_advance:0,earned:0,accrued:0,paid:0,pending:0,disputed:0,closing_debt:0,closing_advance:0};
+ for(const t of rows.values()){
+  t.closing=t.opening+t.accrued-t.paid;
+  for(const k of ['earned','accrued','paid','pending','disputed'])totals[k]+=t[k];
+  totals.opening_debt+=Math.max(0,t.opening);totals.opening_advance+=Math.max(0,-t.opening);
+  totals.closing_debt+=Math.max(0,t.closing);totals.closing_advance+=Math.max(0,-t.closing);
+ }
+ return totals;
+}
 
 export function companyMoney(value,{nullable=false,max=1_000_000_000,min=0}={}){
  const s=String(value??'').trim().replace(',','.');
@@ -107,7 +157,7 @@ function overview(o){
    button('Прайс компании',()=>switchView('catalog')),
    button('Финансы',()=>switchView('finance'))),
   h('h3',{},'Активные объекты'),
-  ...active.slice(0,6).map(object=>button(object.name+' · записей сегодня: '+thisDay.filter(r=>r.object_id===object.id).length,()=>switchView('object',object.id),'crew-object-button')),
+  ...active.slice(0,6).map(object=>button(objectLabel(object,state.objects)+' · записей сегодня: '+thisDay.filter(r=>r.object_id===object.id).length,()=>switchView('object',object.id),'crew-object-button')),
   active.length?button('Все объекты',()=>switchView('objects'),'quiet'):p('Создай первый объект.'),
   h('h3',{},'Сегодня'),
   ...thisDay.slice(0,4).map(r=>o.reportCard(r)),thisDay.length?null:p('Сегодня работы ещё не записаны.'));
@@ -134,7 +184,7 @@ function masters(o){
    h('small',{},m.role==='lead'?'Руководитель':disabled?'Отключён':'Мастер')),
    disabled&&m.disconnected_at?p('Отключён '+dateText(m.disconnected_at)):null,
    leader&&m.role!=='lead'?button('Работы и расчёты',()=>{financeFilters.set(scope(ctx),{member:m.id,start:'',end:'',object:''});switchView('finance');},'quiet'):null,change,
-   leader?(()=>{const audit=arr(company?.object_audit).filter(x=>x.target_id===m.id&&['member_disconnect','member_reactivate'].includes(x.action));return audit.length?h('details',{},h('summary',{},'История доступа'),...audit.map(x=>p(auditDate(x.created_at)+' · '+(x.action==='member_disconnect'?'Отключён':'Доступ восстановлен')+' · '+(x.actor_name??rows.find(y=>y.id===x.actor_id)?.name??'Руководитель')))):null;})():null);
+   leader?(()=>{const audit=arr(company?.object_audit).filter(x=>x.target_id===m.id&&['member_disconnect','member_reactivate'].includes(x.action));return audit.length?h('details',{},h('summary',{},'История доступа'),...audit.map(x=>p(auditDate(x.created_at)+' · '+(x.action==='member_disconnect'?'Отключён':'Доступ восстановлен')+' · '+actorLabel(x.actor_id,x.actor_name,state,company,'Руководитель')))):null;})():null);
  };
  const activeRows=rows.filter(m=>m.active!==false),inactiveRows=rows.filter(m=>m.active===false);
  const team=h('div',{},...activeRows.map(card),inactiveRows.length?h('details',{},h('summary',{},'Отключённые мастера ('+inactiveRows.length+')'),...inactiveRows.map(card)):null);
@@ -228,11 +278,11 @@ function finance(o){
  const scopeKey=scope(ctx),filter=financeFilters.get(scopeKey)??{member:'',start:'',end:'',object:''};
  if(!leader)filter.member=ctx.user;
  if(leader&&filter.member&&!members.some(m=>m.user_id===filter.member))filter.member='';
- const memberName=id=>members.find(m=>m.user_id===id)?.name??memberRows(company,state).find(m=>m.id===id)?.name??'Мастер';
- const objectName=id=>arr(state.objects).find(ob=>ob.id===id)?.name??'Объект';
+ const memberName=id=>nameOf(members.find(m=>m.user_id===id)??memberRows(company,state).find(m=>m.id===id));
+ const objectName=id=>objectLabel(arr(state.objects).find(ob=>ob.id===id),state.objects);
  const memberSelect=h('select',{'aria-label':'Мастер'},h('option',{value:''},'Все мастера'),...members.map(m=>h('option',{value:m.user_id},nameOf(m)+(isActive(m)?'':' · отключён'))));
  const start=h('input',{type:'date','aria-label':'Начало периода',value:filter.start}),end=h('input',{type:'date','aria-label':'Конец периода',value:filter.end});
- const objectSelect=h('select',{'aria-label':'Объект'},h('option',{value:''},'Все объекты'),...arr(state.objects).map(ob=>h('option',{value:ob.id},ob.name)));
+ const objectSelect=h('select',{'aria-label':'Объект'},h('option',{value:''},'Все объекты'),...arr(state.objects).map(ob=>h('option',{value:ob.id},objectLabel(ob,state.objects))));
  memberSelect.value=filter.member;objectSelect.value=filter.object;
  const filtered=h('div'),personTotals=h('div');
  let payWho=null,paySum=null,payDetail=null,payPreview=null;
@@ -286,27 +336,27 @@ function finance(o){
    },'Запись выплаты отменена. История сохранена.')):null;
   return h('article',{class:'crew-card'+(x.status==='pending'?' crew-new':'')+(x.status==='cancelled'?' v3-cancelled':'')},
    h('div',{class:'crew-card-title'},h('strong',{class:confirmed?'v3-payment-applied':''},(confirmed?'− ':'')+amount(x.amount_kopecks)),h('small',{},dateText(date))),
-   leader?p(memberName(x.user_id)):null,p(payStatuses[x.status]??'Статус: '+x.status,'crew-tag'),
+   leader?p(memberName(x.user_id)):null,p(payStatuses[x.status]??'Статус не указан','crew-tag'),
    confirmed?p('Учтена в погашении задолженности.'):x.status==='pending'?p('Пока долг не уменьшился. После подтверждения будет учтено − '+amount(x.amount_kopecks)+'.'):p('Не уменьшает задолженность.'),
    before!=null&&projected!=null?p('На момент записи: '+debtText(before)+'; расчётный остаток при подтверждении: '+debtText(projected)):null,
    x.status==='pending'&&(before==null||projected==null)?(()=>{const m=members.find(m=>m.user_id===x.user_id);return m?p('Текущий остаток: '+debtText(m.balance_kopecks)+'; если подтвердить эту выплату: '+debtText(n(m.balance_kopecks)-n(x.amount_kopecks))):null;})():null,
-   x.method?p('Способ: '+x.method):null,x.note?p(x.note,'crew-lines'):null,
-   x.response_note||x.resolution_note?p((x.status==='cancelled'?'Причина отмены: ':'Ответ: ')+(x.response_note??x.resolution_note),'crew-lines'):null,
-   arr(x.history).length?h('details',{},h('summary',{},'История выплаты'),...arr(x.history).map(ev=>p(auditDate(ev.created_at)+' · '+(ev.actor_name??memberName(ev.actor_id))+' · '+(payStatuses[ev.status]??ev.status)+(ev.note?' · '+ev.note:''),'crew-lines'))):null,
+   x.method?p('Способ: '+displayValue(x.method)):null,displayValue(x.note,'')?p(displayValue(x.note),'crew-lines'):null,
+   x.response_note||x.resolution_note?p((x.status==='cancelled'?'Причина отмены: ':'Ответ: ')+displayValue(x.response_note??x.resolution_note),'crew-lines'):null,
+   arr(x.history).length?h('details',{},h('summary',{},'История выплаты'),...arr(x.history).map(ev=>p(auditDate(ev.created_at)+' · '+actorLabel(ev.actor_id,ev.actor_name,state,company)+' · '+(payStatuses[ev.status]??'Статус не указан')+(displayValue(ev.note,'')?' · '+displayValue(ev.note):''),'crew-lines'))):null,
    mayResolve?h('div',{},x.status==='disputed'?p('Если вопрос решён и деньги получены, подтверди выплату.'):null,label('Комментарий к подтверждению',notes),confirm,x.status==='pending'?dispute:null):null,cancel);
  };
  const rateRequest=(x,item)=>{
   const rate=h('input',{...moneyFields,required:true}),note=h('input',{maxlength:'280',placeholder:'Необязательно'});
-  return h('details',{},h('summary',{},'Согласовать расценку: '+publicKind(item.kind)),
+  return h('details',{},h('summary',{},'Согласовать расценку: '+kindText(item.kind)),
    p('Изменится только согласованная позиция этой работы после принятия мастером.'),
-   fieldForm(o,[label('Ставка, ₽ за '+item.unit,rate),label('Комментарий',note)],'Предложить расценку',async()=>{
+   fieldForm(o,[label('Ставка, ₽ за '+displayValue(item.unit,'ед.'),rate),label('Комментарий',note)],'Предложить расценку',async()=>{
     const args={p_report:x.report_id,p_kind:item.kind,p_unit:item.unit,p_rate_kopecks:companyMoney(rate.value),p_note:note.value.trim()};
     const key=await requestKey(ctx,'rate',args);await rpc('v3_propose_rate',{...args,p_key:key.value},ctx.user);key.done();rate.value='';note.value='';
    },'Предложение отправлено.'));
  };
  const accrualCard=(x,seenRates)=>{
   const items=arr(x.items);
-  const details=items.map(i=>h('li',{},publicKind(i.kind)+' · '+String(i.quantity??'—')+' '+String(i.unit??'')+' · '+(i.rate_kopecks==null?'Цена не согласована':amount(i.rate_kopecks)+' за ед.')));
+  const details=items.map(i=>h('li',{},kindText(i.kind)+' · '+displayValue(i.quantity)+' '+displayValue(i.unit,'')+' · '+(i.rate_kopecks==null?'Цена не согласована':amount(i.rate_kopecks)+' за ед.')));
   const requests=[];
   if(leader)for(const i of items){
    const k=[x.report_id,i.kind,i.unit].join('\u0000');
@@ -316,23 +366,23 @@ function finance(o){
   const status={confirmed:'Начислено к оплате',pending:'Ожидает подтверждения',accrued:'Начислено к оплате',unknown:'Не согласована стоимость'};
   const audit=arr(finance.accrual_history).filter(ev=>ev.report_id===x.report_id&&ev.user_id===x.user_id);
   return h('article',{class:'crew-card'},
-   h('div',{class:'crew-card-title'},h('strong',{},x.object_name??objectName(x.object_id)),h('small',{},dateText(x.work_date))),
+   h('div',{class:'crew-card-title'},h('strong',{},arr(state.objects).some(ob=>ob.id===x.object_id)?objectName(x.object_id):displayValue(x.object_name,'Объект')),h('small',{},dateText(x.work_date))),
    leader?p(memberName(x.user_id)):null,
-   p('Доля: '+(n(x.amount_kopecks)>0?'+ ':'')+amount(x.amount_kopecks),'crew-tag'),x.status?p(status[x.status]??x.status):null,
+   p('Доля: '+(n(x.amount_kopecks)>0?'+ ':'')+amount(x.amount_kopecks),'crew-tag'),x.status?p(status[x.status]??'Статус не указан'):null,
    n(x.unknown_count)>0?p('Позиций без расценки: '+x.unknown_count):null,
    details.length?h('ul',{class:'crew-list'},...details):null,
    audit.length?h('details',{},h('summary',{},'История начисления'),...audit.map(ev=>h('article',{class:'crew-card'},
-    h('strong',{},'Версия '+String(ev.version??'—')+' · '+amount(ev.amount_kopecks)),
-    p(auditDate(ev.created_at)+' · '+(ev.actor_name??memberName(ev.actor_id))),
-    p(status[ev.status]??ev.status??'Изменение'),...arr(ev.items).map(i=>p(publicKind(i.kind)+' · '+String(i.quantity??'—')+' '+String(i.unit??'')+' · '+(i.rate_kopecks==null?'Без расценки':amount(i.rate_kopecks)+' за ед.')))))):null,
+    h('strong',{},'Версия '+displayValue(ev.version)+' · '+amount(ev.amount_kopecks)),
+    p(auditDate(ev.created_at)+' · '+actorLabel(ev.actor_id,ev.actor_name,state,company)),
+    p(status[ev.status]??'Изменение'),...arr(ev.items).map(i=>p(kindText(i.kind)+' · '+displayValue(i.quantity)+' '+displayValue(i.unit,'')+' · '+(i.rate_kopecks==null?'Без расценки':amount(i.rate_kopecks)+' за ед.')))))):null,
    ...requests,!finance.former?button('Открыть работу',()=>switchView('report',x.report_id),'quiet'):null);
  };
  const rateCards=()=>{
   const proposals=arr(finance.rate_proposals);
   if(!proposals.length)return null;
   return h('div',{},h('h3',{},'Согласование стоимости'),...proposals.map(x=>
-   h('article',{class:'crew-card'+(x.status==='pending'?' crew-new':'')},h('strong',{},publicKind(x.kind??'Работа')+' · '+amount(x.rate_kopecks??x.proposed_rate_kopecks)),
-    p(proposalStatuses[x.status]??x.status,'crew-tag'),x.note?p(x.note,'crew-lines'):null,
+   h('article',{class:'crew-card'+(x.status==='pending'?' crew-new':'')},h('strong',{},kindText(x.kind)+' · '+amount(x.rate_kopecks??x.proposed_rate_kopecks)),
+    p(proposalStatuses[x.status]??'Статус не указан','crew-tag'),displayValue(x.note,'')?p(displayValue(x.note),'crew-lines'):null,
     x.report_id&&!finance.former?button('Открыть работу',()=>switchView('report',x.report_id),'quiet'):null,
     !leader&&x.status==='pending'&&(x.can_resolve!==false&&(!x.owner_id||x.owner_id===ctx.user))?action('Принять расценку','v3_resolve_rate',{p_proposal:x.id,p_accept:true},'Расценка принята.'):null,
     !leader&&x.status==='pending'&&(x.can_resolve!==false&&(!x.owner_id||x.owner_id===ctx.user))?action('Отклонить','v3_resolve_rate',{p_proposal:x.id,p_accept:false},'Расценка отклонена.'):null)));
@@ -354,7 +404,23 @@ function finance(o){
   const {accruals,payments}=filteredFinanceRows(finance,filter);
   const visible=arr(accruals).sort((a,b)=>String(b.work_date).localeCompare(String(a.work_date)));
   const seen=new Set();
-  filtered.replaceChildren(h('h3',{},'Начисления за выбранный период'),
+  const period=financePeriodTotals(finance,filter);
+  const periodValues=[
+   ['Задолженность на начало периода',period.opening_debt],
+   ['Аванс / переплата на начало периода',period.opening_advance],
+   ['Заработано за период',period.earned],
+   ['Начислено к оплате за период',period.accrued],
+   ['Подтверждённые выплаты за период',period.paid],
+   ['Ожидают подтверждения за период',period.pending],
+   ['Оспоренные выплаты за период',period.disputed],
+   ['Задолженность на конец периода',period.closing_debt],
+   ['Аванс / переплата на конец периода',period.closing_advance]
+  ];
+  filtered.replaceChildren(...[h('h3',{},'Расчёт за выбранный период'),
+   p('По датам работ и выплат с учётом их текущего статуса. Заработано — все работы; к оплате — подтверждённые начисления. Ожидающие и оспоренные выплаты не уменьшают долг.'),
+   filter.object?p('Остатки и выплаты рассчитаны по всем объектам выбранного мастера или компании. Фильтр объекта применяется только к списку работ.'):null,
+   h('div',{class:'v3-summary-grid','data-testid':'finance-period-summary'},...periodValues.map(([title,value])=>h('div',{class:'v3-number'},p(title),h('strong',{},amount(value))))),
+   h('h3',{},'Начисления за выбранный период'),
    p('Заработано по фильтру: '+amount(visible.reduce((sum,x)=>sum+n(x.amount_kopecks),0))+' · '+visible.length+' долей работ.'),
    p('Начислено к оплате: '+amount(visible.filter(x=>['confirmed','accrued'].includes(x.status)).reduce((sum,x)=>sum+n(x.amount_kopecks),0))+' · Ожидает подтверждения: '+amount(visible.filter(x=>x.status==='pending').reduce((sum,x)=>sum+n(x.amount_kopecks),0))),
 
@@ -365,7 +431,7 @@ function finance(o){
     ' · Оспорены: '+amount(payments.filter(x=>x.status==='disputed').reduce((sum,x)=>sum+n(x.amount_kopecks),0))+
     ' · Отменены: '+amount(payments.filter(x=>x.status==='cancelled').reduce((sum,x)=>sum+n(x.amount_kopecks),0))),
    ...arr(payments).sort((a,b)=>String(b.paid_on??b.payment_date).localeCompare(String(a.paid_on??a.payment_date))).map(paymentCard),
-   payments.length?null:p('Нет выплат за выбранный период.'));
+   payments.length?null:p('Нет выплат за выбранный период.')].filter(x=>x!=null));
  };
  start.onchange=end.onchange=objectSelect.onchange=draw;
  memberSelect.onchange=()=>{if(payWho){payWho.value=members.some(m=>m.user_id===memberSelect.value&&eligible(m))?memberSelect.value:'';payPreview?.();}draw();};
@@ -376,7 +442,7 @@ function finance(o){
   p('Только учёт согласованных работ в этой компании. Личный заработок вне неё скрыт. Суммы и задолженность не обнуляются в новом месяце.'),
   finance.former?p('Доступ к объектам и прайсу компании отключён. Здесь только твои начисления и выплаты.'):null,
   leader&&typeof o.exportCompany==='function'?button('Экспорт компании JSON',o.exportCompany,'quiet'):null,
-  h('h3',{},leader?'Итого за всё время':'За всё время'),statsGrid(h,p,all,{leader}),personTotals,
+  h('h3',{},leader?'Итого за всё время':'За всё время'),statsGrid(h,p,all,{leader}),leader&&members.some(eligible)?button('Добавить выплату',()=>{if(payDetail){payDetail.open=true;payDetail.scrollIntoView({block:'start'});payWho?.focus();}},'primary'):null,personTotals,
   leader?h('div',{},h('h3',{},'Мастера'),
    ...members.map(m=>h('article',{class:'crew-card'},h('strong',{},nameOf(m)+(isActive(m)?'':' · отключён')),
     p('Заработано: '+amount(m.earned_kopecks)+' · Начислено: '+amount(m.accrued_kopecks)),
@@ -384,7 +450,7 @@ function finance(o){
     p('Осталось выплатить: '+amount(Math.max(0,n(m.balance_kopecks)))+(n(m.balance_kopecks)<0?' · Аванс: '+amount(-n(m.balance_kopecks)):'')),
     button('История '+nameOf(m),()=>{memberSelect.value=m.user_id;memberSelect.onchange();personTotals.scrollIntoView({block:'start'});},'quiet')))):null,
   paymentsForm(),rateCards(),
-  h('h3',{},'Фильтры истории'),p('Фильтры меняют только историю и суммы за выбранный период. Долг за всё время показан выше.'),
+  h('h3',{},'Фильтры истории'),p('Фильтры показывают историю и расчёт за выбранный период. Долг за всё время показан выше.'),
   h('div',{class:'v3-quick-periods',role:'group','aria-label':'Период'},...quickButtons),leader?label('Мастер',memberSelect):null,h('div',{class:'field-row'},label('С даты',start),label('По дату',end)),
   label('Объект',objectSelect),clear,filtered);
 }
@@ -408,7 +474,7 @@ export function v3ObjectControls(o){
   await rpc('v3_rename_object',{p_object:object.id,p_name:next},ctx.user);
  },'Объект переименован. Записи сохранены.');
  const targets=arr(state.objects).filter(x=>x.id!==object.id&&!x.archived_at);
- const target=h('select',{required:true},h('option',{value:''},'Выбери основной объект'),...targets.map(x=>h('option',{value:x.id},x.name)));
+ const target=h('select',{required:true},h('option',{value:''},'Выбери основной объект'),...targets.map(x=>h('option',{value:x.id},objectLabel(x,state.objects))));
  const consent=h('input',{type:'checkbox',required:true});
  const merge=h('form',{},p('Перенести все записи, комментарии и планы в выбранный основной объект. Исходный объект останется в архиве. Количество, даты и начисления не меняются. Одинаковые позиции плана будут суммированы. Если это дубли одного плана, проверь и скорректируй итоговый план после объединения.'),
   label('Объединить с объектом',target),
@@ -424,8 +490,8 @@ export function v3ObjectControls(o){
   h('details',{},h('summary',{},'Переименовать объект'),rename),
   !object.archived_at&&targets.length?h('details',{},h('summary',{},'Объединить дубликаты'),merge):null,
   audit.length?h('details',{},h('summary',{},'История изменений объекта'),...audit.map(x=>
-   h('article',{class:'crew-card'},p(dateText(x.created_at??x.changed_at)+' · '+(x.actor_name??arr(state.members).find(m=>m.id===x.actor_id)?.name??'Участник')),
+   h('article',{class:'crew-card'},p(dateText(x.created_at??x.changed_at)+' · '+actorLabel(x.actor_id,x.actor_name,state,company,'Руководитель')),
     h('strong',{},({rename:'Переименование',renamed:'Переименование',merge:'Объединение',merged:'Объединение',create:'Создание',created:'Создание',archive:'Архивирование',restore:'Возврат из архива',object_create:'Создание',object_rename:'Переименование',object_merge:'Объединение',object_archive:'Архивирование'})[x.kind??x.action]??'Изменение объекта'),
     x.previous?.name||x.next?.name?p((x.previous?.name??'')+' → '+(x.next?.name??'')):null,
-    x.action==='object_merge'&&x.next?.target_id?p('Основной объект: '+(arr(state.objects).find(ob=>ob.id===x.next.target_id)?.name??'Объект')):null))):null);
+    x.action==='object_merge'&&x.next?.target_id?p('Основной объект: '+objectLabel(arr(state.objects).find(ob=>ob.id===x.next.target_id),state.objects)):null))):null);
 }

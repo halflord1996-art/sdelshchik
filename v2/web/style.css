@@ -23,3 +23,17 @@ main{padding-bottom:90px}#workspace-tabs{position:fixed;z-index:2;inset:auto 0 0
 .v3-recovery-secret textarea{overflow-wrap:anywhere}
 .crew-item input[readonly]{color:#365942;background:#e5eee2}
 @media(max-width:340px){.crew-item .field-row>label{min-width:100%}.crew-bottom-v3 button{font-size:.67rem}}
+
+/* Long labels and native controls must shrink inside mobile cards, not grow the document. */
+main,section,header,.crew-content,.crew-card,.crew-card-title>*,.crew-member>*,.crew-shortcuts>*,.field-row>*,.crew-bottom>*,#workspace-tabs>* {min-width:0}
+main,section,header,.crew-card-title,.crew-member {overflow-wrap:anywhere}
+input,select,textarea,button,fieldset {max-width:100%;min-width:0}
+input[type=file] {display:block;width:100%;min-width:0}
+button {white-space:normal;overflow-wrap:anywhere}
+.crew-item .quantity-stepper {min-width:0}
+.crew-item .field-row>label {flex:1 1 132px}
+.crew-item .field-row>label:first-child {flex-basis:100%}
+.crew-favorites button {max-width:100%}
+.crew-quantity-batch {margin-top:12px}
+.crew-quantity-batch label {flex:1 1 110px}
+.crew-quantity-batch button {align-self:end;margin-bottom:10px}

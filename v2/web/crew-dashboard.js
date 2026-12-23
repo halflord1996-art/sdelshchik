@@ -1,6 +1,7 @@
 import {directions} from './directions.js';
 import {defaultRate,parseRate,priceText,publicKind} from './ledger.js';
 import {v3LeaderView,v3ObjectControls} from './v3-leader.js';
+import {actorLabel,objectLabel,objectMatches} from './company-labels.js';
 
 const h=(tag,attrs={},...children)=>{
  const el=document.createElement(tag);
@@ -80,20 +81,35 @@ function write(key,value){try{if(value==null)localStorage.removeItem(key);else l
 function errorText(e){
  const s=String(e?.message||'');
  if(/fetch|network|request failed|load failed|offline/i.test(s))return 'Нет связи. Проверь интернет и повтори отправку.';
+ if(/request key already used for different data/i.test(s))return 'Этот номер отправки уже использован для другой записи. Она не изменена. Проверь корпоративную историю. Создавай новую запись только если это действительно другая работа.';
+ if(/timeout|abort/i.test(s))return 'Сервер не ответил вовремя. Проверь интернет и повтори.';
  if(/version|conflict|stale|изменил|устарел/i.test(s))return 'Запись уже изменилась. Обнови данные и открой её снова.';
  if(/permission|denied|not allowed|forbidden|member|доступ/i.test(s))return 'У твоего аккаунта нет доступа к этому действию.';
  if(/find the function|not configured|not implemented|schema cache/i.test(s))return 'База приложения ещё не обновлена. Данные не отправлены.';
  if(/^[А-Яа-яЁё]/.test(s))return s;
  return 'Не удалось выполнить действие. Проверь данные и подключение.';
 }
-export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=false}){
+export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,callback,v3=false,pollMs=10000}){
  let ctx=null,state=null,company=null,finance=null,notifications=null,view='home',activeObject=null,editor=null,refreshId=0,foregroundRefreshes=0,draft=null,linkedObject=null,historyDay=null;
  const nav=h('nav',{class:'crew-bottom', 'aria-label':'Разделы бригады'});
  const content=h('div',{class:'crew-content'}), message=h('p',{class:'crew-notice',role:'status','aria-live':'polite'});
- const head=h('div',{class:'crew-head'});
- mount.append(head,message,content,nav);
+ const head=h('div',{class:'crew-head'}),syncStatus=h('p',{class:'crew-muted','data-testid':'crew-sync-status'});
+ let quietRefreshes=0,pendingActions=0,lastSync=null,loading=false,syncProblem='',dirty=false,exporting=false;
+ const objectFilters=new Map();
+ // Do not replace a half-filled form while another worker updates the company.
+ // Read-only views, including financial cards and object progress, still repaint.
+ const markDirty=event=>{const t=event.target;if(view==='history')return;if(t?.matches('input:not([readonly]),select,textarea:not([readonly])')&&t.closest('form,.crew-card'))dirty=true;};
+ content.addEventListener('input',markDirty);content.addEventListener('change',markDirty);
+ function paintSync(){
+  const time=lastSync?new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'medium'}).format(lastSync):'ещё нет';
+  syncStatus.textContent='Последняя успешная синхронизация: '+time+(syncProblem?' · '+syncProblem:loading?' · Получаю данные…':'');
+ }
+ const protectView=()=>dirty||view==='editor'||!!content.querySelector('.v3-recovery-secret textarea,.v3-access-setup button:disabled')||!!(content.contains(document.activeElement)&&document.activeElement?.matches('form input:not([readonly]), form textarea:not([readonly]), form select'));
+ mount.append(head,message,syncStatus,content,nav);
  const say=(text='')=>{message.textContent=text;};
  const pickObject=id=>asArray(state?.objects).find(o=>o.id===id);
+ const objectTitle=o=>v3?objectLabel(o,state?.objects):o?.name??'Объект';
+ const actorTitle=(id,name,fallback)=>v3?actorLabel(id,name,state,company,fallback):(name??member(id)?.name??fallback??'Участник');
  const pickReport=id=>asArray(state?.reports).find(r=>r.id===id);
  const member=id=>asArray(state?.members).find(m=>m.id===id);
  const myId=()=>state?.my_user_id??ctx?.user;
@@ -108,8 +124,8 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
  const companyAccrual=id=>asArray(finance?.accruals).find(a=>a.report_id===id);
  const mergedTarget=id=>asArray(company?.merged_objects).find(o=>o.id===id)?.target_id??company?.aliases?.[id]??null;
  const crewAmount=r=>v3&&ownAccrual(r.id)?ownAccrual(r.id).amount_kopecks:r.my_amount_kopecks;
- const authorName=r=>r.owner_name??r.author_name??member(r.owner_id)?.name??asArray(r.participants).find(p=>p.user_id===r.owner_id)?.name??'Участник';
- const reportMeta=r=>'Автор: '+authorName(r)+' · Создано: '+recordedAt(r.created_at??asArray(r.history).find(x=>x.version===1)?.created_at);
+ const authorName=r=>r.owner_name??r.author_name??member(r.owner_id)?.name??asArray(r.participants).find(p=>p.user_id===r.owner_id)?.name??(v3?null:'Участник');
+ const reportMeta=r=>'Автор: '+(v3?actorTitle(r.owner_id,authorName(r)):authorName(r))+' · Создано: '+recordedAt(r.created_at??asArray(r.history).find(x=>x.version===1)?.created_at);
  function visibleRate(r,item,{forCompanyExport=false}={}){
   const accrual=v3?(isLead()?companyAccrual(r.id):ownAccrual(r.id)):null;
   if(accrual)return asArray(accrual.items).find(x=>x.kind===item.kind&&x.unit===item.unit)?.rate_kopecks??null;
@@ -120,6 +136,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
  const switchView=(next,object=null)=>{
   if(view==='editor'&&editor?.mode==='create')persistDraft();
   view=next;activeObject=object;editor=null;say();paint();window.scrollTo(0,0);focus();
+  if(v3)void refresh({quiet:true});
  };
  function refreshChrome(){
   const bell=button('🔔'+(unread()?' '+unread():''),()=>switchView('notifications'),'crew-bell',{'aria-label':'Уведомления'+(unread()?': '+unread():'')});
@@ -129,35 +146,58 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   nav.replaceChildren(...sections.map(([key,title])=>button(title,()=>switchView(key),'',{'aria-current':(view===key||(key==='objects'&&view==='object'))?'page':'false'})));
  }
  async function refresh({quiet=false}={}){
-  // A background poll must not supersede the refresh after a saved change.
-  if(!ctx||(quiet&&foregroundRefreshes>0))return;
-  if(!quiet)foregroundRefreshes++;
+  // Foreground reads invalidate an older background request. Only one poll is
+  // in flight per dashboard; edits and exports take priority over polling.
+  if(!ctx||(quiet&&(foregroundRefreshes>0||quietRefreshes>0||pendingActions>0||exporting)))return false;
+  if(quiet)quietRefreshes++;else foregroundRefreshes++;
   const ticket=++refreshId,id=ctx.id,user=ctx.user;
+  if(!state){loading=true;syncProblem='';paintSync();}
   try{
    const args={p_crew:id};
    let next,nextCompany,nextFinance,nextNotifications;
-   if(v3)[next,nextCompany,nextFinance,nextNotifications]=await Promise.all([rpc('crew_app_state',args,user),rpc('v3_company_state',args,user),rpc('v3_finance_state',args,user),rpc('v3_notifications',args,user)]);
+   if(v3&&snapshot){
+    const coherent=await snapshot(id,user);
+    if(!coherent?.state||!coherent.company||!coherent.finance||!coherent.notifications)throw Error('Сервер не вернул полный снимок компании.');
+    ({state:next,company:nextCompany,finance:nextFinance,notifications:nextNotifications}=coherent);
+   }else if(v3)[next,nextCompany,nextFinance,nextNotifications]=await Promise.all([rpc('crew_app_state',args,user),rpc('v3_company_state',args,user),rpc('v3_finance_state',args,user),rpc('v3_notifications',args,user)]);
    else next=await rpc('crew_app_state',args,user);
-   if(ticket!==refreshId||!ctx||ctx.id!==id||ctx.user!==user)return;
+   if(ticket!==refreshId||!ctx||ctx.id!==id||ctx.user!==user)return false;
+   if(!next||next.my_user_id!==user)throw Error('Не удалось подтвердить данные текущего аккаунта.');
+   const changed=JSON.stringify([state,company,finance,notifications])!==JSON.stringify([next,nextCompany??null,nextFinance??null,nextNotifications??null]);
+   if(quiet&&state&&changed&&protectView()){
+    loading=false;syncProblem='На сервере есть изменения. Заверши ввод или открой другой раздел для обновления.';paintSync();return false;
+   }
    state=next;company=nextCompany??null;finance=nextFinance??null;notifications=nextNotifications??null;
+   lastSync=new Date();loading=false;syncProblem='';
    if(next?.my_role&&ctx.role!==next.my_role)ctx={...ctx,role:next.my_role};
    if(linkedObject){const linked=pickObject(linkedObject);const id=mergedTarget(linkedObject)??linked?.merged_into??linked?.id;if(id&&pickObject(id)){view='object';activeObject=id;}else say('Этот объект недоступен для текущего аккаунта.');linkedObject=null;}
-   if(view!=='editor'&&(!quiet||['home','leader-home','notifications'].includes(view)||(view==='history'&&!content.contains(document.activeElement))))paint();
-   else refreshChrome();
-  }catch(e){if(ticket===refreshId&&!quiet){say(errorText(e));if(!state)paint();}}
-  finally{if(!quiet)foregroundRefreshes--;}
+   if(view!=='editor'&&(!quiet||changed))paint();else if(changed)refreshChrome();
+   paintSync();return true;
+  }catch(e){
+   if(ticket===refreshId&&ctx?.id===id&&ctx.user===user){
+    loading=false;
+    syncProblem=errorText(e)+' Отображаются ранее загруженные данные; актуальность не подтверждена.';
+    // A permission loss is distinct from a temporary network interruption.
+    // Never leave another person's or revoked company's data on screen.
+    if(['42501','PGRST301'].includes(e?.code)||/permission|denied|not allowed|forbidden|member|доступ|срок входа/i.test(String(e?.message||''))){state=null;company=null;finance=null;notifications=null;lastSync=null;syncProblem='Доступ к данным не подтверждён. Войди заново или обратись к руководителю.';paint();}
+    else if(!state)paint();
+    if(!quiet)say(errorText(e));
+    paintSync();
+   }
+   return false;
+  }finally{if(quiet)quietRefreshes--;else foregroundRefreshes--;}
  }
  function enter(next){
   const first=!ctx||ctx.id!==next.id||ctx.user!==next.user;
   ctx=next;
-  if(!first){refresh({quiet:true});return;}
-  if(first){state=null;company=null;finance=null;notifications=null;linkedObject=next.object??null;view=v3&&next.role==='lead'?'leader-home':'home';activeObject=null;editor=null;historyDay=null;draft=read(storage('draft'));say();}
+  if(!first){if(next.initialView)switchView(next.initialView);else refresh({quiet:true});return;}
+  if(first){++refreshId;state=null;company=null;finance=null;notifications=null;linkedObject=next.object??null;view=next.initialView??(v3&&next.role==='lead'?'leader-home':'home');activeObject=null;editor=null;historyDay=null;objectFilters.clear();lastSync=null;loading=true;syncProblem='';dirty=false;draft=read(storage('draft'));say();}
   paint();void refresh();
  }
- function leave(){++refreshId;ctx=null;state=null;company=null;finance=null;notifications=null;draft=null;editor=null;linkedObject=null;say();head.replaceChildren();content.replaceChildren();nav.replaceChildren();}
+ function leave(){++refreshId;ctx=null;state=null;company=null;finance=null;notifications=null;draft=null;editor=null;linkedObject=null;lastSync=null;loading=false;syncProblem='';dirty=false;objectFilters.clear();say();syncStatus.textContent='';head.replaceChildren();content.replaceChildren();nav.replaceChildren();}
  function paint(){
-  refreshChrome();
-  if(!state){content.replaceChildren(h('section',{},caption('Бригада'),p('Если данные не появились, попробуй обновить.'),button('Обновить',()=>refresh())));return;}
+  dirty=false;refreshChrome();paintSync();
+  if(!state){content.replaceChildren(h('section',{},caption(view==='history'?'Корпоративный журнал':'Бригада'),p(loading?'Загружаю данные компании…':'Данные компании не загружены. Обнови данные, чтобы продолжить.'),loading?null:button('Обновить',()=>refresh())));return;}
   if(v3&&company?.enabled===false){content.replaceChildren(companyActivationView());return;}
   const admin=()=>v3LeaderView({view,ctx,state,company,finance,notifications,h,p,caption,button,label,action,act,rpc,refresh,say,switchView,reportCard,amountText,dayText,manage,exportCompany:()=>exportHistory(true)});
   const routes={home:homeView,'leader-home':isLead()?admin:homeView,objects:objectsView,object:objectView,history:historyView,crew:v3&&isLead()?admin:crewView,catalog:v3&&isLead()?admin:masterCatalogView,finance:admin,notifications:notificationView,editor:editorView,report:reportView};
@@ -166,10 +206,10 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
  const act=(el,fn,success)=>async event=>{
   event?.preventDefault();if(!ctx||el.disabled)return;
   const here=ctx;
-  el.disabled=true;say();
-  try{await fn();if(ctx?.id!==here.id||ctx?.user!==here.user)return;await refresh();if(ctx?.id===here.id&&ctx?.user===here.user&&success)say(success);}
+  el.disabled=true;pendingActions++;say();
+  try{await fn();if(ctx?.id!==here.id||ctx?.user!==here.user)return;const synced=await refresh();if(ctx?.id===here.id&&ctx?.user===here.user&&success)say(success+(synced?'':' Не удалось обновить экран; повтори обновление, а не сохранение.'));}
   catch(e){if(ctx?.id===here.id&&ctx?.user===here.user)say(errorText(e));}
-  finally{el.disabled=false;}
+  finally{pendingActions--;el.disabled=false;}
  };
  function action(title,name,args,success){
   const b=button(title,null);
@@ -189,11 +229,11 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
  function homeView(){
   const reports=actorReports(),s=earnSummary(v3?reports.filter(r=>ownAccrual(r.id)).map(r=>({...r,my_amount_kopecks:ownAccrual(r.id).amount_kopecks,my_unknown_count:ownAccrual(r.id).unknown_count})):reports,localDay());
   const own=asArray(finance?.members).find(m=>m.user_id===myId());
-  return h('section',{class:'crew-home'},caption('Мой заработок'),
+  return h('section',{class:'crew-home'},caption('Мой заработок'),v3?h('strong',{class:'crew-tag'},'Корпоративный журнал · '+ctx.name):null,
    h('div',{class:'crew-earn'},h('div',{},p('Сегодня'),h('strong',{class:'crew-today'},amountText(s.today))),h('div',{},p('За месяц'),h('strong',{},amountText(s.month)))),
    s.unknown?p('За месяц без расценки: '+s.unknown+'. Эти работы не входят в сумму.'):null,
    v3&&own?p('Осталось получить: '+amountText(Math.max(0,Number(own.balance_kopecks)))+' · Выплачено: '+amountText(own.paid_kopecks)+' (за всё время)'+(Number(own.balance_kopecks)<0?' · Аванс: '+amountText(-Number(own.balance_kopecks)):'')):null,
-   v3?p('Расчёт по прайсу бригады. Личные записи вне бригады не входят.'):null,
+   v3?p('Расчёт по прайсу компании. Вкладка «Финансы» показывает отдельно согласованные начисления и выплаты. Личные записи вне компании не входят.'):null,
    button(draft?'Продолжить черновик':'Добавить работы',()=>startEditor('create'),'primary crew-wide'),
    h('div',{class:'crew-shortcuts'},button('Объекты',()=>switchView('objects')),button('Бригада',()=>switchView('crew'))),
    canRecover()&&company?.enabled&&!company?.has_recovery?h('div',{class:'crew-card v3-access-setup'},
@@ -204,7 +244,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
  }
  function reportCard(r,privateView=false,detailed=false){
   const own=r.owner_id===myId(),list=asArray(r.participants);
-  const title=pickObject(r.object_id)?.name??'Объект';
+  const title=objectTitle(pickObject(r.object_id));
   return h('article',{class:'crew-card'},h('div',{class:'crew-card-title'},h('strong',{},title),h('small',{},dayText(r.work_date))),
    p(asArray(r.items).map(labelItem).join(' · '),'crew-lines'),
    v3&&detailed?p(reportMeta(r)):null,
@@ -221,7 +261,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   function draw(){
    const filtered=reports.filter(r=>!historyDay||r.work_date===historyDay);
    list.replaceChildren(h('h3',{},historyDay?'Работы за '+dayText(historyDay):'Все работы'),
-    ...filtered.map(r=>reportCard(r,true,true)),!filtered.length?p('Записей пока нет.'):null);
+    ...filtered.map(r=>reportCard(r,true,true)),...(!filtered.length?[p('Записей пока нет.')]:[]));
   }
   draw();
   date.onchange=()=>{historyDay=date.value||null;say();draw();};
@@ -229,10 +269,21 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
    h('div',{class:'field-row'},h('button',{class:'primary'},'Добавить работы за этот день'),
     button('Все даты',()=>{historyDay=null;date.value=localDay();say();draw();})));
   form.onsubmit=event=>{event.preventDefault();if(date.value&&date.value<=localDay())startEditor('create',null,null,date.value);};
-  return h('section',{},caption('История'),p('Твои записи и совместные работы. Чужие расценки не показываются.'),form,list,
+  return h('section',{},caption('История'),p('Корпоративный журнал · '+ctx.name+'. Твои записи и совместные работы. Чужие расценки не показываются.'),form,list,
    reports.length?button('Экспорт JSON',()=>exportHistory(false)):null);
  }
- function exportHistory(companyWide){
+ async function exportHistory(companyWide){
+  if(!ctx||exporting||companyWide&&(!v3||!isLead()))return;
+  if(protectView()){say('Сначала сохрани или заверши редактирование, чтобы выгрузить актуальные данные.');return;}
+  const here=ctx;exporting=true;say('Проверяю актуальность данных перед экспортом…');
+  try{
+   const synced=await refresh();
+   if(ctx?.id!==here.id||ctx?.user!==here.user)return;
+   if(!synced||!state||companyWide&&!isLead()){say('Экспорт отменён: не удалось получить или подтвердить актуальные данные сервера. Проверь соединение и повтори.');return;}
+   downloadHistory(companyWide);say('Экспорт выполнен из актуального снимка сервера.');
+  }finally{exporting=false;}
+ }
+ function downloadHistory(companyWide){
   if(companyWide&&(!v3||!isLead()))return;
   const ownOnly=companyWide?asArray(state.reports):actorReports();
   let data;
@@ -244,14 +295,14 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
     const rate=history?(!companyWide&&r.owner_id===myId()?i.rate_kopecks:undefined):visibleRate(r,i,{forCompanyExport:companyWide});
     return {kind:i.kind,unit:i.unit,quantity:i.quantity,...(rate!==undefined?{rate_kopecks:rate}:{})};
    };
-   const reports=ownOnly.map(r=>({id:r.id,object_id:r.object_id,object_name:pickObject(r.object_id)?.name,owner_id:r.owner_id,author_name:authorName(r),work_date:r.work_date,created_at:r.created_at??asArray(r.history).find(v=>v.version===1)?.created_at??null,note:r.note,version:r.version,company:!!r.company,
+   const reports=ownOnly.map(r=>({id:r.id,object_id:r.object_id,object_name:pickObject(r.object_id)?.name,owner_id:r.owner_id,author_name:authorName(r)??actorTitle(r.owner_id,null),work_date:r.work_date,created_at:r.created_at??asArray(r.history).find(v=>v.version===1)?.created_at??null,note:r.note,version:r.version,company:!!r.company,
     items:asArray(r.items).map(i=>itemData(r,i)),participants:asArray(r.participants).map(x=>({user_id:x.user_id,name:x.name??member(x.user_id)?.name,status:x.status})),
     ...(!companyWide?{my_amount_kopecks:crewAmount(r),my_unknown_count:ownAccrual(r.id)?.unknown_count??r.my_unknown_count}:{}),
     ...((companyWide||r.owner_id===myId())?{history:asArray(r.history).map(v=>({version:v.version,actor_id:v.actor_id,actor_name:v.actor_name,created_at:v.created_at,snapshot:{work_date:v.snapshot?.work_date,note:v.snapshot?.note,items:asArray(v.snapshot?.items).map(i=>itemData(r,i,true))}}))}:{})
    }));
    const allowed=x=>companyWide||x.user_id===myId();
    const ownFinance={accruals:asArray(finance?.accruals).filter(allowed),accrual_history:asArray(finance?.accrual_history).filter(allowed),payments:asArray(finance?.payments).filter(allowed)};
-   data={schema:'sdelshchik-v3-crew-history',exportedAt:new Date().toISOString(),company:{id:ctx.id,name:ctx.name},scope:companyWide?'company':'master',reports,...ownFinance,...(companyWide?{objects:asArray(state.objects),plans:asArray(state.plans)}:{})};
+   data={schema:'sdelshchik-v3-crew-history',exportedAt:new Date().toISOString(),synchronizedAt:lastSync?.toISOString(),company:{id:ctx.id,name:ctx.name},scope:companyWide?'company':'master',reports,...ownFinance,...(companyWide?{objects:asArray(state.objects),plans:asArray(state.plans)}:{})};
   }
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob),a=h('a',{href:url,download:(v3?'sdelshchik-v3-'+(companyWide?'company':'master'):'sdelshchik-v2-crew')+'-history.json'});
@@ -287,6 +338,32 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
    throw Error('Ответ сервера не подтверждён. Повтори создание объекта: дубль не появится.');
   }
  }
+ function objectNameWarning(name,choose){
+  const box=h('div',{class:'crew-object-matches','aria-live':'polite'});
+  let list=asArray(state?.objects),signature='',accepted=false;
+  const candidates=()=>objectMatches(list,name.value);
+  const draw=()=>{
+   const found=candidates(),nextSignature=JSON.stringify([name.value.trim(),...found.map(x=>x.id).sort()]);
+   if(nextSignature===signature)return;
+   signature=nextSignature;accepted=false;
+   const consent=h('input',{type:'checkbox',onchange:ev=>{accepted=ev.target.checked;}});
+   box.replaceChildren(...(found.length?[p('Похожий объект уже есть. Выбери его или подтверди создание отдельного объекта.','crew-notice'),
+    ...found.map(x=>button(objectLabel(x,list),()=>choose(x.id),'quiet crew-object-button')),
+    h('label',{class:'crew-check'},consent,'Это другой объект, создать отдельно')]:[]));
+  };
+  name.addEventListener('input',draw);
+  draw();
+  return {box,async check(){
+   // Recheck the latest server snapshot before allocating a fresh request.
+   // A retry of an already allocated idempotency key bypasses the prompt.
+   if(pendingObject())return;
+   const here=ctx,query=name.value.trim();
+   const fresh=await rpc('crew_app_state',{p_crew:here.id},here.user);
+   if(ctx?.id!==here.id||ctx?.user!==here.user||name.value.trim()!==query)throw Error('Объект или компания изменились. Проверь выбор и повтори.');
+   list=asArray(fresh?.objects);draw();
+   if(candidates().length&&!accepted)throw Error('Выбери существующий объект или отметь «Это другой объект, создать отдельно».');
+  }};
+ }
  function objectManagement(){
   if(!v3){
    const name=h('input',{required:true,maxlength:'100'}),form=h('form',{},label('Название объекта',name));
@@ -297,7 +374,8 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   const pending=pendingObject(),leader=isLead();
   const name=h('input',{required:true,maxlength:'120',value:pending?.name??''});
   const rows=leader?asArray(pending?.plans).map(x=>({...x})):[],list=h('div',{class:'crew-initial-plans'}),options=catalog();
-  const form=h('form',{'data-testid':'v3-create-object-form'},label('Название объекта',name));
+  const warning=objectNameWarning(name,async id=>{const here=ctx;const synced=await refresh();if(ctx?.id===here.id&&ctx?.user===here.user){if(synced===false||!pickObject(id)){say('Не удалось обновить список объектов. Повтори после восстановления связи.');return;}switchView('object',id);}});
+  const form=h('form',{'data-testid':'v3-create-object-form'},label('Название объекта',name),warning.box);
   const help=p('Ответ сервера не подтверждён. Повтори сохранение: объект и план не продублируются.','crew-muted crew-send-help');help.hidden=!pending;
   const b=h('button',{class:'primary crew-wide'},'Создать объект');
   const lock=locked=>{
@@ -334,6 +412,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   form.onsubmit=act(b,async()=>{
    if(!name.value.trim())throw Error('Укажи название объекта.');
    const identity=ctx,plans=normalizeInitialPlans(rows);
+   await warning.check();
    lock(true);
    try{
     const id=await createObjectOnce(name.value.trim(),plans);
@@ -343,7 +422,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   return form;
  }
  function objectsView(){
-  const rows=asArray(state.objects),objects=archived=>rows.filter(o=>!!o.archived_at===archived&&!(v3&&(o.merged_into||mergedTarget(o.id)))).map(o=>button(o.name,()=>switchView('object',o.id),'crew-object-button'));
+  const rows=asArray(state.objects),objects=archived=>rows.filter(o=>!!o.archived_at===archived&&!(v3&&(o.merged_into||mergedTarget(o.id)))).map(o=>button(objectTitle(o),()=>switchView('object',o.id),'crew-object-button'));
   const old=objects(true);
   return h('section',{},caption('Объекты'),v3?button('Обновить',()=>refresh(),'quiet'):null,v3&&isLead()?button('Экспорт компании JSON',()=>exportHistory(true),'quiet'):null,...objects(false),!rows.some(o=>!o.archived_at)?p(isLead()||v3?'Создай первый действующий объект.':'Руководитель ещё не добавил объекты.'):null,
    old.length?h('details',{},h('summary',{},'Архив ('+old.length+')'),...old):null,
@@ -362,12 +441,14 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   return h('div',{class:'v3-plan'+(excess?' v3-over':'')},p(fmt.format(done)+' из '+fmt.format(target)+' '+row.unit+' · '+fmt.format(value)+'%'),progress,p(excess?'Превышение: '+fmt.format(excess)+' '+row.unit:'Осталось: '+fmt.format(Math.max(0,target-done))+' '+row.unit,excess?'v3-excess':'crew-muted'));
  }
  function objectReportFilter(reports){
-  const people=asArray(state.members),person=h('select',{'aria-label':'Мастер'},h('option',{value:''},'Все мастера'),...people.map(m=>h('option',{value:m.id},m.name??'Участник'))),date=h('input',{type:'date'}),out=h('div');
+  const people=asArray(state.members),person=h('select',{'aria-label':'Мастер'},h('option',{value:''},'Все мастера'),...people.map(m=>h('option',{value:m.id},m.name||(m.role==='lead'?'Руководитель':'Мастер')))),date=h('input',{type:'date'}),out=h('div');
+  const remembered=objectFilters.get(activeObject)??{};
   const exactKey=i=>JSON.stringify([i.kind,i.unit]);
   const kinds=[...totals(reports,undefined,true).values()];
   const work=h('select',{'aria-label':'Виды в детализации'},h('option',{value:''},'Все виды работ'),...kinds.map(i=>h('option',{value:exactKey(i)},publicKind(i.kind)+' · '+i.unit)));
+  person.value=remembered.person??'';date.value=remembered.date??'';work.value=remembered.work??'';
   const matches=i=>!work.value||exactKey(i)===work.value;
-  const draw=()=>{const filtered=reports.filter(r=>(!date.value||r.work_date===date.value)&&(!person.value||r.owner_id===person.value||asArray(r.participants).some(x=>x.user_id===person.value))&&asArray(r.items).some(matches));out.replaceChildren(...(filtered.length?filtered.map(r=>reportCard({...r,items:asArray(r.items).filter(matches)})):[p('За выбранный период работ нет.')]));};
+  const draw=()=>{objectFilters.set(activeObject,{person:person.value,date:date.value,work:work.value});const filtered=reports.filter(r=>(!date.value||r.work_date===date.value)&&(!person.value||r.owner_id===person.value||asArray(r.participants).some(x=>x.user_id===person.value))&&asArray(r.items).some(matches));out.replaceChildren(...(filtered.length?filtered.map(r=>reportCard({...r,items:asArray(r.items).filter(matches)})):[p('За выбранный период работ нет.')]));};
   date.onchange=person.onchange=work.onchange=draw;draw();
   const element=h('div',{},label('Фильтр по видам',work),h('div',{class:'field-row'},label('Мастер',person),label('Дата работ',date)),out);
   return {element,selectKind:i=>{const key=exactKey(i);if(!Array.from(work.options).some(o=>o.value===key))work.append(h('option',{value:key},publicKind(i.kind)+' · '+i.unit));work.value=key;person.value='';date.value='';draw();element.scrollIntoView({block:'start'});work.focus({preventScroll:true});}};
@@ -378,7 +459,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   const qty=x=>!x||x.active===false?'Нет плана':x.quantity==null?'Нет плана':fmt.format(Number(x.quantity))+' '+(x.unit??'');
   return h('details',{},h('summary',{},'История изменений плана'),...rows.map(a=>h('article',{class:'crew-card'},
    h('strong',{},publicKind(a.next?.kind??a.previous?.kind??'Работа')+' · '+(a.next?.unit??a.previous?.unit??'')),
-   p(qty(a.previous)+' → '+qty(a.next),'crew-lines'),p('Автор: '+(a.actor_name??member(a.actor_id)?.name??'Участник')+' · '+recordedAt(a.created_at)))));
+   p(qty(a.previous)+' → '+qty(a.next),'crew-lines'),p('Автор: '+actorTitle(a.actor_id,a.actor_name,'Руководитель')+' · '+recordedAt(a.created_at)))));
  }
  function objectView(){
   const selected=pickObject(activeObject),alias=selected?.merged_into??mergedTarget(activeObject);
@@ -407,7 +488,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
    try{await navigator.clipboard.writeText(address.href);say('Скопировано. Ссылка не даёт доступ тем, кто не в бригаде.');}
    catch{window.prompt('Скопируй ссылку. Доступ только у участников бригады.',address.href);}
   },'quiet');
-  return h('section',{},caption(object.name),button('Все объекты',()=>switchView('objects'),'quiet'),v3?button('Обновить',()=>refresh(),'quiet'):null,share,
+  return h('section',{},caption(objectTitle(object)),button('Все объекты',()=>switchView('objects'),'quiet'),v3?button('Обновить',()=>refresh(),'quiet'):null,share,
    object.archived_at?p('В архиве'):button('Добавить работы',()=>startEditor('create',null,object.id),'primary crew-wide'),
    v3&&isLead()?v3ObjectControls({ctx,state,company,object,h,p,button,label,act,rpc,refresh,say,switchView}):null,
    isLead()&&!object.merged_into?action(object.archived_at?'Вернуть из архива':'Архивировать','set_object_archive',{p_object:object.id,p_archive:!object.archived_at},object.archived_at?'Объект возвращён.':'Объект перенесён в архив. Работы сохранены.'):null,
@@ -415,7 +496,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
    isLead()&&!object.archived_at?h('details',{},h('summary',{},'Задать или изменить план'),planForm(object)):null,
    v3&&isLead()?planHistory(object):null,
    h('h3',{},'Кто работал'),...(v3?[]:reports.map(r=>reportCard(r))),reportFilter?.element??null,
-   h('h3',{},'Комментарии'),...comments.map(c=>h('article',{class:'crew-card'},h('strong',{},c.author_name??member(c.author_id)?.name??'Участник'),p(c.body,'crew-lines'))),
+   h('h3',{},'Комментарии'),...comments.map(c=>h('article',{class:'crew-card'},h('strong',{},actorTitle(c.author_id,c.author_name)),p(c.body,'crew-lines'))),
    object.archived_at?null:form);
  }
  function masterCatalogView(){
@@ -454,7 +535,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
  function crewView(){
   return h('section',{},caption('Бригада'),h('h3',{},ctx.name),
    canRecover()?recoverySection():null,
-   ...asArray(state.members).map(m=>h('div',{class:'crew-member'},h('strong',{},m.name??'Участник'),h('small',{},m.role==='lead'?'Руководитель':'Мастер'))),
+   ...asArray(state.members).map(m=>h('div',{class:'crew-member'},h('strong',{},m.name||(m.role==='lead'?'Руководитель':'Мастер')),h('small',{},m.role==='lead'?'Руководитель':'Мастер'))),
    isLead()?button('Приглашения и настройки',manage):button('Настройки бригады',manage));
  }
  function v3NoticeCard(n){
@@ -464,26 +545,26 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
    case 'payment_confirmed':heading='Выплата подтверждена';details=amountText(data.amount_kopecks);break;
    case 'payment_disputed':heading='Выплата оспорена';details=amountText(data.amount_kopecks);break;
    case 'payment_cancelled':heading='Выплата отменена';details=amountText(data.amount_kopecks)+(data.note?' · '+data.note:'');break;
-   case 'object_created_by_master':case 'object_created':heading='Мастер создал объект';route='object';id=data.object_id;details=data.object_name??pickObject(id)?.name??'Новый объект';break;
-   case 'unknown_work_added':heading='Работа без согласованной цены';route='report';id=data.report_id;details=(pickObject(data.object_id)?.name??'Объект')+' · '+asArray(data.items).map(labelItem).join(' · ');break;
+   case 'object_created_by_master':case 'object_created':heading='Мастер создал объект';route='object';id=data.object_id;details=pickObject(id)?objectTitle(pickObject(id)):data.object_name??'Новый объект';break;
+   case 'unknown_work_added':heading='Работа без согласованной цены';route='report';id=data.report_id;details=(objectTitle(pickObject(data.object_id)))+' · '+asArray(data.items).map(labelItem).join(' · ');break;
    case 'report_edited':heading='Мастер изменил запись';route='report';id=data.report_id;
-    details=[pickObject(data.object_id)?.name??'Объект',...reportChangeLines(data.before,data.after)].join('\n');break;
+    details=[objectTitle(pickObject(data.object_id)),...reportChangeLines(data.before,data.after)].join('\n');break;
    case 'proposal_created':case 'proposal_accepted':case 'proposal_rejected':{
     heading=n.kind==='proposal_created'?'Предложено исправление':n.kind==='proposal_accepted'?'Исправление принято':'Исправление отклонено';
     route='report';id=data.report_id;
     const q=asArray(state.proposals).find(x=>x.id===data.proposal_id),r=pickReport(id),fallback=proposalSnapshots(r,q);
     const before=data.before??fallback.before,after=data.after??fallback.after??(data.items?{items:data.items}:null);
     const label=n.kind==='proposal_created'?'Предлагается':n.kind==='proposal_accepted'?'Стало':'Предлагалось';
-    details=[pickObject(data.object_id??r?.object_id)?.name??'Запись',...reportChangeLines(before,after,label),data.proposal_note||q?.note?'Причина: '+(data.proposal_note||q.note):null].filter(Boolean).join('\n');break;
+    details=[pickObject(data.object_id??r?.object_id)?objectTitle(pickObject(data.object_id??r?.object_id)):'Запись',...reportChangeLines(before,after,label),data.proposal_note||q?.note?'Причина: '+(data.proposal_note||q.note):null].filter(Boolean).join('\n');break;
    }
    case 'rate_proposal_created':heading='Предложена расценка';details=(data.kind??'')+' · '+amountText(data.rate_kopecks)+' за '+(data.unit??'ед.');break;
    case 'rate_proposal_accepted':heading='Расценка согласована';details=(data.kind??'')+' · '+amountText(data.rate_kopecks)+' за '+(data.unit??'ед.');break;
    case 'rate_proposal_rejected':heading='Расценка отклонена';details=data.kind??'';break;
    case 'catalog_changed':heading='Изменён прайс';route='catalog';details=(data.kind??'')+' · '+(data.active===false?'Работа скрыта':data.rate_kopecks==null?'Без цены':amountText(data.rate_kopecks)+' за '+(data.unit??'ед.'));break;
-   case 'plan_exceeded':heading='Превышен план';route='object';id=data.object_id;details=(pickObject(id)?.name??'Объект')+' · '+(data.kind??'')+': '+fmt.format(Number(data.actual))+' из '+fmt.format(Number(data.planned))+' '+(data.unit??'')+' (+'+fmt.format(Number(data.excess))+')';break;
+   case 'plan_exceeded':heading='Превышен план';route='object';id=data.object_id;details=(objectTitle(pickObject(id)))+' · '+(data.kind??'')+': '+fmt.format(Number(data.actual))+' из '+fmt.format(Number(data.planned))+' '+(data.unit??'')+' (+'+fmt.format(Number(data.excess))+')';break;
   }
   const open=button('Открыть',async()=>{const identity=ctx;if(!n.read_at)try{await rpc('v3_mark_notification',{p_id:n.id},ctx.user);if(ctx?.id!==identity.id||ctx?.user!==identity.user)return;n.read_at=new Date().toISOString();notifications={...notifications,unread:Math.max(0,Number(notifications?.unread??asArray(notifications?.notifications).filter(n=>!n.read_at).length+1)-1)};}catch(e){if(ctx?.id===identity.id&&ctx?.user===identity.user)say(errorText(e));return;}if(ctx?.id===identity.id&&ctx?.user===identity.user)switchView(route,id);});
-  return h('article',{class:'crew-card'+(!n.read_at?' crew-new':'')},h('strong',{},heading),p(details,'crew-lines'),n.actor_name?p(n.actor_name):null,h('small',{},recordedAt(n.created_at)),open,!n.read_at?action('Прочитано','v3_mark_notification',{p_id:n.id}):null);
+  return h('article',{class:'crew-card'+(!n.read_at?' crew-new':'')},h('strong',{},heading),p(details,'crew-lines'),n.actor_id||n.actor_name?p(actorTitle(n.actor_id,n.actor_name)):null,h('small',{},recordedAt(n.created_at)),open,!n.read_at?action('Прочитано','v3_mark_notification',{p_id:n.id}):null);
  }
  function notificationView(){
   const notices=asArray(state.notifications);
@@ -497,8 +578,8 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
     const change=companyProposal?reportChangeLines(snapshots.before,snapshots.after,n.kind==='proposal_accepted'?'Стало':n.kind==='proposal_rejected'?'Предлагалось':'Предлагается'):[];
     const open=button('Открыть запись',async()=>{if(!n.read_at)try{await rpc('crew_mark_notification',{p_id:n.id},ctx.user);n.read_at=new Date().toISOString();}catch(e){say(errorText(e));return;}if(report)switchView('report',report.id);else paint();});
     return h('article',{class:'crew-card'+(!n.read_at?' crew-new':'')},
-     h('strong',{},(n.actor_name??'Участник')+' '+(noteText[n.kind]??'обновил(а) запись')),
-     report?p((pickObject(report.object_id)?.name??'Объект')+(companyProposal?'':' · '+asArray(report.items).map(labelItem).join(' · '))):null,
+     h('strong',{},actorTitle(n.actor_id,n.actor_name)+' '+(noteText[n.kind]??'обновил(а) запись')),
+     report?p(objectTitle(pickObject(report.object_id))+(companyProposal?'':' · '+asArray(report.items).map(labelItem).join(' · '))):null,
      companyProposal?change.map(x=>p(x,'crew-lines')):proposal?p('Предложение: '+asArray(proposal.items).map(labelItem).join(' · ')):null,
      companyProposal&&proposal.note?p('Причина: '+proposal.note,'crew-lines'):null,
      h('small',{},v3?recordedAt(n.created_at):dayText(n.created_at?.slice(0,10))),
@@ -511,24 +592,24 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   const own=r.owner_id===myId(), rows=asArray(r.participants), mine=rows.find(x=>x.user_id===myId());
   const proposals=asArray(state.proposals).filter(x=>x.report_id===r.id);
   const pending=proposals.filter(x=>x.status==='pending'&&x.base_version===r.version);
-  return h('section',{},caption(pickObject(r.object_id)?.name??'Запись'),p(dayText(r.work_date)+' · Версия '+r.version),v3?p(reportMeta(r)):null,
+  return h('section',{},caption(pickObject(r.object_id)?objectTitle(pickObject(r.object_id)):'Запись'),p(dayText(r.work_date)+' · Версия '+r.version),v3?p(reportMeta(r)):null,
    r.note?p(r.note,'crew-lines'):null,h('ul',{class:'crew-list'},...asArray(r.items).map(i=>{const text=v3?rateLine(r,i):own?(i.rate_kopecks==null?'Расценка не задана':amountText(i.rate_kopecks)+' за ед.'):null;return h('li',{},labelItem(i),text?p(text):null);})),
    v3&&isLead()&&companyAccrual(r.id)?p('Сумма работы по компании: '+amountText(asArray(finance?.accruals).filter(a=>a.report_id===r.id).reduce((n,a)=>n+Number(a.amount_kopecks||0),0))):null,
    own||mine?p((v3&&!ownAccrual(r.id)?'Моя старая личная доля: ':'Моя доля: ')+(knownAmount(crewAmount(r))==null?'—':amountText(crewAmount(r)))):null,
-   h('h3',{},'Участники'),...rows.map(x=>p((x.name??member(x.user_id)?.name??'Мастер')+' · '+(x.user_id===r.owner_id?'Автор':statusText[x.status]??x.status),'crew-lines')),
+   h('h3',{},'Участники'),...rows.map(x=>p(actorTitle(x.user_id,x.name,'Мастер')+' · '+(x.user_id===r.owner_id?'Автор':statusText[x.status]??x.status),'crew-lines')),
    own&&!r.legacy?button('Редактировать свою запись',()=>startEditor('update',r.id),'primary'):null,
    mine&&!own&&!r.legacy&&mine.status!=='confirmed'?action('Подтвердить','crew_review_report',{p_report:r.id,p_version:r.version},'Работа подтверждена.'):null,
    ((mine||v3&&isLead())&&!own&&!r.legacy)?button('Предложить исправление',()=>startEditor('proposal',r.id)):null,
    proposals.length?h('h3',{},'Предложения исправлений'):null,
    ...proposals.map(q=>h('article',{class:'crew-card'},
-    h('strong',{},(q.proposer_name??'Участник')+' · '+(statusText[q.status]??q.status)),
+    h('strong',{},actorTitle(q.proposer_id,q.proposer_name)+' · '+(statusText[q.status]??q.status)),
     v3&&r.company?(()=>{const {before,after}=proposalSnapshots(r,q);return reportChangeLines(before,after,q.status==='accepted'?'Стало':q.status==='rejected'?'Предлагалось':'Предлагается').map(x=>p(x,'crew-lines'));})():[
       (q.base_items||q.base_version===r.version)?p('Было: '+asArray(q.base_items??r.items).map(labelItem).join(' · ')):null,
       p('Предлагается: '+asArray(q.items).map(labelItem).join(' · '))],
     q.note?p(q.note,'crew-lines'):null,v3?h('small',{},recordedAt(q.created_at)):null,
     own&&pending.includes(q)?action('Принять','crew_resolve_proposal',{p_proposal:q.id,p_accept:true},'Исправление принято.'):null,
     own&&pending.includes(q)?action('Отклонить','crew_resolve_proposal',{p_proposal:q.id,p_accept:false},'Исправление отклонено.'):null)),
-   (own||v3&&isLead())&&asArray(r.history).length>1?h('details',{},h('summary',{},'История изменений'),...asArray(r.history).slice().reverse().map(v=>h('article',{class:'crew-card'},h('strong',{},'Версия '+v.version+' · '+dayText(v.created_at?.slice(0,10))),v.actor_name||v.actor_id?p('Автор: '+(v.actor_name??member(v.actor_id)?.name??'Участник')):null,
+   (own||v3&&isLead())&&asArray(r.history).length>1?h('details',{},h('summary',{},'История изменений'),...asArray(r.history).slice().reverse().map(v=>h('article',{class:'crew-card'},h('strong',{},'Версия '+v.version+' · '+dayText(v.created_at?.slice(0,10))),v.actor_name||v.actor_id?p('Автор: '+actorTitle(v.actor_id,v.actor_name)):null,
     p(dayText(v.snapshot?.work_date)),p(asArray(v.snapshot?.items).map(labelItem).join(' · ')),
     ...asArray(finance?.accrual_history).filter(a=>a.report_id===r.id&&a.version===v.version&&(isLead()||a.user_id===myId())).map(a=>p((isLead()?(member(a.user_id)?.name??'Мастер')+': ':'Моя доля: ')+amountText(a.amount_kopecks)+' · '+(statusText[a.status]??a.status)+(asArray(a.items).length?' · '+asArray(a.items).map(i=>publicKind(i.kind)+': '+(i.rate_kopecks==null?'без цены':amountText(i.rate_kopecks)+' за ед.')).join(', '):''))),
     v.snapshot?.note?p(v.snapshot.note,'crew-lines'):null))):null,
@@ -588,7 +669,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   const date=h('input',{type:'date',required:true,max:localDay(),value:e.day,oninput:ev=>{e.day=ev.target.value;persistDraft();}});
   const form=h('form',{'data-testid':'crew-report-form'});
   if(create){
-   const select=h('select',{required:true,'aria-label':'Объект',onchange:ev=>{e.object=ev.target.value;persistDraft();}},v3?h('option',{value:''},'Выбери или создай объект'):null,...asArray(state.objects).filter(o=>!o.archived_at||(e.sending&&o.id===e.object)).map(o=>h('option',{value:o.id},o.name)));
+   const select=h('select',{required:true,'aria-label':'Объект',onchange:ev=>{e.object=ev.target.value;persistDraft();}},v3?h('option',{value:''},'Выбери или создай объект'):null,...asArray(state.objects).filter(o=>!o.archived_at||(e.sending&&o.id===e.object)).map(o=>h('option',{value:o.id},objectTitle(o))));
    select.value=e.object;form.append(label('Объект',select));
    if(v3&&!e.sending){
     const pending=pendingObject();
@@ -596,15 +677,18 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
      form.append(h('div',{},p('Есть незавершённое создание объекта с планом.'),button('Завершить создание объекта',()=>switchView('objects'),'quiet')));
     }else{
      const name=h('input',{maxlength:'120',placeholder:'Название нового объекта',value:pending?.name??'',disabled:!!pending}),b=button(pending?'Повторить создание объекта':'Создать и выбрать',null);
-     b.onclick=async()=>{if(!name.value.trim()||b.disabled)return;const identity=ctx;b.disabled=true;name.disabled=true;try{
+     const chooseExisting=async id=>{const identity=ctx;e.object=id;select.value=id;persistDraft();const synced=await refresh();if(editor!==e||ctx?.id!==identity.id||ctx?.user!==identity.user)return;if(synced===false||!pickObject(id)){say('Выбор записан в черновик. Данные не обновились; повтори после восстановления связи.');return;}paint();say('Существующий объект выбран.');};
+     const warning=objectNameWarning(name,chooseExisting);
+     b.onclick=async()=>{if(!name.value.trim()||b.disabled)return;const identity=ctx;b.disabled=true;try{
+      await warning.check();if(editor!==e)return;name.disabled=true;
       const id=await createObjectOnce(name.value.trim(),[]);
-      if(ctx?.id!==identity.id||ctx?.user!==identity.user||editor!==e)return;e.object=mergedTarget(id)??id;persistDraft();await refresh();
-      if(ctx?.id===identity.id&&ctx?.user===identity.user&&editor===e){paint();say('Объект создан и выбран.');}
+      if(ctx?.id!==identity.id||ctx?.user!==identity.user||editor!==e)return;e.object=mergedTarget(id)??id;persistDraft();const synced=await refresh();
+      if(ctx?.id===identity.id&&ctx?.user===identity.user&&editor===e){if(synced===false||!pickObject(e.object)){say('Объект создан. Данные не обновились; черновик сохранён.');return;}paint();say('Объект создан и выбран.');}
      }catch(err){if(ctx?.id===identity.id&&ctx?.user===identity.user){const left=pendingObject();name.disabled=!!left;if(left)name.value=left.name;b.textContent=left?'Повторить создание объекта':'Создать и выбрать';say(errorText(err));}}finally{b.disabled=false;}};
-     form.append(h('details',{open:pending?true:null},h('summary',{},'Нет объекта в списке?'),label('Название нового объекта',name),b));
+     form.append(h('details',{open:pending?true:null},h('summary',{},'Нет объекта в списке?'),label('Название нового объекта',name),warning.box,b));
     }
    }
-  }else form.append(p(pickObject(e.object)?.name??'Объект'));
+  }else form.append(p(objectTitle(pickObject(e.object))));
   if(!proposal)form.append(label('Дата работ',date));
   const list=h('div',{class:'crew-edit-items'}),estimate=p('','crew-tally');
   const rates=()=>read(storage('rates'))??{};
@@ -650,8 +734,19 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   }
   drawItems();
   if(create&&v3){
-   const past=actorReports().slice(0,20).flatMap(r=>asArray(r.items));
+   const recentReports=actorReports().slice(0,20),past=recentReports.flatMap(r=>asArray(r.items));
    const options=catalog(),quick=[...past.map(i=>options.find(c=>c.kind===i.kind&&c.unit===i.unit)).filter(Boolean),...options].filter((c,i,a)=>a.findIndex(x=>x.kind===c.kind&&x.unit===c.unit)===i).slice(0,5);
+   const recentTypes=asArray(recentReports[0]?.items).filter(i=>options.some(c=>c.kind===i.kind&&c.unit===i.unit));
+   if(recentTypes.length>1)form.append(button('Повторить виды работ из последней записи',()=>{
+    for(const i of recentTypes){
+     if(e.items.some(row=>row.kind.trim()===i.kind&&row.unit.trim()===i.unit))continue;
+     let row=e.items.find(i=>!i.kind.trim());
+     if(!row&&e.items.length<50){row={kind:'',unit:i.unit,quantity:1,rate:''};e.items.push(row);}
+     if(!row)break;
+     row.kind=i.kind;row.unit=i.unit;row.rate='';
+    }
+    persistDraft();drawItems();
+   },'quiet'),p('Будут добавлены только виды работ, без старых количеств и цен.'));
    if(quick.length)form.append(h('div',{class:'crew-favorites'},p('Быстрый выбор из прайса'),...quick.map(c=>button(c.kind+' · '+c.unit,()=>{
     let row=e.items.find(i=>i.kind.trim()===c.kind&&i.unit.trim()===c.unit);
     if(!row){row=e.items.find(i=>!i.kind.trim());if(!row&&e.items.length<50){row={kind:'',unit:c.unit,quantity:1,rate:''};e.items.push(row);}if(!row)return;row.kind=c.kind;row.unit=c.unit;row.rate='';persistDraft();drawItems();}
@@ -671,6 +766,18 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
    if(e.items.length>=50)return;
    e.items.push({kind:'',quantity:1,unit:'шт.',rate:''});persistDraft();drawItems();list.lastElementChild?.querySelector('input')?.focus();
   }));
+  if(create&&v3){
+   const batchQty=h('input',{type:'number',inputmode:'decimal',min:'.001',max:'100000',step:'.001',placeholder:'Например, 6','aria-label':'Одинаковое количество для выбранных работ'});
+   form.append(h('details',{class:'crew-quantity-batch'},h('summary',{},'Одинаковое количество работ?'),
+    p('Применяется ко всем заполненным позициям. При необходимости количество можно поправить отдельно.'),
+    h('div',{class:'field-row'},label('Количество',batchQty),button('Применить ко всем',()=>{
+     const value=batchQty.value.trim(),qty=Number(value);
+     if(!(qty>0&&qty<=100000)||!/^(?:\d+|\d*\.\d{1,3})$/.test(value)){say('Укажи количество больше нуля, до трёх знаков после запятой.');return;}
+     if(!e.items.some(row=>row.kind.trim())){say('Сначала выбери виды работ.');return;}
+     for(const row of e.items)if(row.kind.trim())row.quantity=value;
+     persistDraft();drawItems();say('Количество применено ко всем выбранным работам.');
+    },'quiet'))));
+  }
   if(create){
    const recentPeople=new Set(asArray(read(storage('people'))));
    const eligible=asArray(state.members).filter(m=>m.id!==myId()&&(!v3||m.role!=='lead')).sort((a,b)=>Number(recentPeople.has(b.id))-Number(recentPeople.has(a.id)));
@@ -694,7 +801,7 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
    for(const control of form.querySelectorAll('input,select,textarea,button')){
     if(control!==save)control.disabled=locked;
    }
-   if(locked){save.textContent=uncertain?'Повторить отправку':'Сохраняю…';if(uncertain&&!form.querySelector('.crew-send-help'))form.append(p('Ответ сервера не подтверждён. Повтор отправит тот же пакет без дублирования.','crew-muted crew-send-help'));}
+   if(locked){save.textContent=uncertain?'Повторить отправку':'Сохраняю…';if(uncertain&&!form.querySelector('.crew-send-help'))form.append(p(e.conflicted?'Сервер отклонил этот пакет: номер отправки уже принадлежит другой записи. Проверь историю; после проверки можно очистить черновик.':'Ответ сервера не подтверждён. Повтор отправит тот же пакет без дублирования.','crew-muted crew-send-help'));}
    else{save.textContent='Сохранить работы';form.querySelector('.crew-send-help')?.remove();}
   };
   if(create&&e.sending)lockForm(true);
@@ -709,14 +816,15 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
     try{
      reportId=await rpc(v3?'v3_save_report':'crew_save_report',{p_crew:ctx.id,p_object:e.object,p_day:e.day,p_items:items,p_participants:e.people,p_note:e.note.trim(),p_key:e.key},ctx.user);
     }catch(err){
-     if(err?.code&&err.code!=='57014'&&!String(err.code).startsWith('08')){e.sending=false;persistDraft();lockForm(false);}
+     if(err?.code==='22023'&&/request key already used for different data/i.test(String(err.message))){e.sending=true;e.conflicted=true;persistDraft();lockForm(true);}
+     else if(err?.code&&err.code!=='57014'&&!String(err.code).startsWith('08')){e.sending=false;persistDraft();lockForm(false);}
      else lockForm(true);
      throw err;
     }
     if(ctx?.id!==requestCtx.id||ctx?.user!==requestCtx.user)return;
     const remembered=rates();
     if(!v3)for(const i of items)if(i.rate_kopecks!=null)remembered[keyFor(i.kind,i.unit)]=i.rate_kopecks;
-    write(storage('rates'),remembered);if(e.people.length)write(storage('people'),e.people);write(storage('last-object'),e.object);write(storage('draft'),null);draft=null;
+    write(storage('rates'),remembered);write(storage('people'),e.people);write(storage('last-object'),e.object);write(storage('draft'),null);draft=null;
    }else if(proposal){
     await rpc('crew_propose_report',{p_report:e.id,p_version:e.version,p_items:items,p_note:e.note.trim(),p_key:e.key},ctx.user);
    }else await rpc('crew_update_report',{p_report:e.id,p_version:e.version,p_items:items,p_note:e.note.trim(),p_day:e.day},ctx.user);
@@ -727,13 +835,15 @@ export function setupCrewDashboard({mount,rpc,back,manage,namespace,callback,v3=
   },proposal?'Предложение отправлено.':create?'Работы сохранены.':'Изменения сохранены.');
   return h('section',{},caption(proposal?'Предложить исправление':create?'Добавить работы':'Редактировать запись'),form,
    button(create?'Назад, сохранить черновик':'Отмена',()=>switchView(create?(e.fromHistory?'history':v3&&isLead()?'leader-home':'home'):'report',e.id),'quiet'),
-   create&&draft&&!e.sending?button('Очистить черновик',()=>{
-    if(!window.confirm('Очистить черновик? Уже сохранённые работы не изменятся.'))return;
+   create&&draft&&(!e.sending||e.conflicted)?button('Очистить черновик',()=>{
+    if(!window.confirm(e.conflicted?'Проверил историю и убедился, что черновик не нужен? Уже сохранённая запись останется без изменений.':'Очистить черновик? Уже сохранённые работы не изменятся.'))return;
     draft=null;write(storage('draft'),null);editor=null;switchView(v3&&isLead()?'leader-home':'home');
    },'quiet'):null);
  }
- const onFocus=()=>{if(ctx&&mount.closest('[hidden]')===null)refresh({quiet:true});};
- window.addEventListener('focus',onFocus);
- const timer=setInterval(onFocus,20000);
- return {enter,leave,showRecovery,disconnected:()=>{clearInterval(timer);window.removeEventListener('focus',onFocus);}};
+ const onFocus=()=>{if(ctx&&mount.closest('[hidden]')===null&&document.visibilityState!=='hidden')void refresh({quiet:true});};
+ const onOffline=()=>{if(ctx){syncProblem='Нет интернета. Отображаются ранее загруженные данные.';paintSync();}};
+ window.addEventListener('focus',onFocus);window.addEventListener('online',onFocus);window.addEventListener('offline',onOffline);document.addEventListener('visibilitychange',onFocus);
+ const timer=setInterval(onFocus,pollMs);
+ return {enter,leave,showRecovery,disconnected:()=>{clearInterval(timer);window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus);window.removeEventListener('offline',onOffline);document.removeEventListener('visibilitychange',onFocus);}};
+
 }
