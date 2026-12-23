@@ -13,7 +13,7 @@ function fixture(path = '/test-v2/', seed = {}, failBackup = false) {
   const elements = new Map();
   const element = () => ({
     value: '', dataset: {}, focus() {}, hidden: false, textContent: '', innerHTML: '', classList: {toggle() {}},
-    replaceChildren() {}, append() {}, addEventListener() {}, scrollIntoView() {},
+    replaceChildren() {}, append() {}, cloneNode() {return element()}, addEventListener() {}, scrollIntoView() {},
     querySelectorAll: () => [], setAttribute() {},
   });
   const doc = {
@@ -33,7 +33,7 @@ function fixture(path = '/test-v2/', seed = {}, failBackup = false) {
     },
     alert() {}, confirm: () => true,
   });
-  const localKey = path.includes('test-v2') ? 'sdelshchik-test-v2-personal' : 'sdelshchik-preview-v2';
+  const localKey = path.includes('test-v3') ? 'sdelshchik-test-v3-personal' : path.includes('test-v2') ? 'sdelshchik-test-v2-personal' : 'sdelshchik-preview-v2';
   vm.runInContext(script, ctx);
   return {values,key:localKey,ctx,run: input => vm.runInContext(input, ctx),saved:() => JSON.parse(values.get(localKey))};
 }
@@ -172,4 +172,47 @@ test('a concurrent preview journal update cannot be overwritten by a stale tab',
   assert.equal(f.values.get(previewKey),updated);
   assert.equal(f.run('data.records.length'),3);
   assert.equal(f.run('rows.length'),1);
+});
+
+test('empty custom direction preserves records and offers choosing a real catalog',()=>{
+  const journal=JSON.stringify({rates:[['Дверь',800,'двер']],jobs:{'1':[]},activeJob:'1',records:[{id:1,date:'2026-12-01',job:'1',rows:[row]}],payments:[],catalogVersion:4});
+  const f=fixture('/test-v3/',{'sdelshchik-test-v3-personal':journal});
+  f.run('quickView()');
+  assert.equal(f.run("$('emptyCatalog').hidden"),false);
+  f.run("openJob('Монтаж дверей')");
+  assert.equal(f.run("jobRates()[0][1]"),800);
+  assert.equal(f.saved().records.length,1);
+  assert.deepEqual(f.saved().jobs['1'],[]);
+});
+test('invalid draft is archived byte-for-byte before a new draft opens',()=>{
+  const key='sdelshchik-test-v3-personal',job='Монтаж дверей',draftKey=key+'-draft-'+encodeURIComponent(job);
+  const journal=JSON.stringify({rates:[['Дверь',800,'двер']],records:[],payments:[]});
+  const bad='{"broken":true}';
+  const f=fixture('/test-v3/',{[key]:journal,[draftKey]:bad});
+  assert.equal(f.run('protectedDrafts.has(activeJob)'),true);
+  assert.equal(f.run("$('draftRecovery').hidden"),false);
+  f.run('startNewDraft()');
+  assert.equal(f.run('protectedDrafts.has(activeJob)'),false);
+  const archive=[...f.values.entries()].find(([k])=>k.includes('-protected-draft-archive-'));
+  assert.equal(JSON.parse(archive[1]).raw,bad);
+  f.run(`rows=[${JSON.stringify(row)}];save()`);
+  assert.equal(f.saved().records.length,1);
+  assert.equal(f.saved().records[0].rows[0].p,800);
+});
+test('a draft changed after opening is not overwritten by recovery',()=>{
+  const key='sdelshchik-test-v3-personal',draftKey=key+'-draft-'+encodeURIComponent('Монтаж дверей');
+  const f=fixture('/test-v3/',{[key]:JSON.stringify({rates:[['Дверь',800,'двер']],records:[],payments:[]}),[draftKey]:'broken'});
+  f.values.set(draftKey,'changed after load');
+  f.run('startNewDraft()');
+  assert.equal(f.values.get(draftKey),'changed after load');
+  assert.equal(f.run('protectedDrafts.has(activeJob)'),true);
+});
+test('staging numeric legacy draft is recovered, never an orphaned edit',()=>{
+  const key='sdelshchik-test-v3-personal',draftKey=key+'-draft-'+encodeURIComponent('Монтаж дверей');
+  const journal=JSON.stringify({rates:[['Дверь',800,'двер']],records:[],payments:[]});
+  const draft={job:'Монтаж дверей',rows:[{...row,p:'800',q:'4',c:'1'}]};
+  const f=fixture('/test-v3/',{[key]:journal,[draftKey]:JSON.stringify(draft)});
+  assert.equal(f.run('rows[0].p'),800);
+  const orphan=fixture('/test-v3/',{[key]:journal,[draftKey]:JSON.stringify({...draft,editing:'999'})});
+  assert.equal(orphan.run('protectedDrafts.has(activeJob)'),true);
 });

@@ -19,14 +19,14 @@ if(isAdmin){$('page-title').textContent='Отзывы о приложении';d
 async function setup(){
  let config;
  try{config=releaseConfig(__SDEL_RUNTIME_CONFIG__,location.href);}catch{return say('Обратная связь пока недоступна.');}
- if(config.v3)$('feedback-release').textContent='Сдельщик 3.0 · Тест';
+ if(config.v3)$('feedback-release').textContent=config.production?'Сдельщик 3.0':'Сдельщик 3.0 · Тест';
  if(!config.url||!config.key)return say('Обратная связь пока недоступна.');
  const client=createClient(config.url,config.key,{global:{fetch:authFetch(config.url,{deadlineMs:config.v3?30000:15000})},auth:{flowType:'pkce',autoRefreshToken:true,...config.authStorageKey&&{storageKey:config.authStorageKey}}});
  const session=async()=>{const r=await client.auth.getSession();if(r.error)throw Error('Не удалось проверить вход. Обнови страницу.');return r.data.session;};
  if(isAdmin)return setupAdmin(client,await session());
  const send=createFeedbackSender(client);
  const canCreateDevice=!!config.turnstileSiteKey||config.v3;
- const gate=captchaControl({siteKey:config.turnstileSiteKey,required:!config.v3,root:$('feedback-captcha'),mount:$('feedback-captcha-widget'),status:$('feedback-captcha-status'),retry:$('feedback-captcha-retry'),action:'app_feedback_signup'});
+ const gate=captchaControl({siteKey:config.turnstileSiteKey,required:config.production||!config.v3,root:$('feedback-captcha'),mount:$('feedback-captcha-widget'),status:$('feedback-captcha-status'),retry:$('feedback-captcha-retry'),action:'app_feedback_signup'});
  options('feedback-category',CATEGORY_LABELS);
  $('feedback-section').hidden=false;
  let pending=false;

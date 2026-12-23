@@ -165,13 +165,13 @@ function masters(o){
    catch{link.focus();link.select();say('Скопируй выделенную ссылку.');}
   },'primary');
   return h('div',{class:'v3-link-result','aria-live':'polite'},h('strong',{},'Приглашение: '+current.name),
-   p('Отправь лично мастеру. Ссылка одноразовая; не публикуй её в общем чате.'),
+   p('Отправь лично этому мастеру. Ссылка создаёт его отдельный профиль и действует один раз. Не открывай её сам и не публикуй в общем чате.'),
    link,copy,button('Скрыть ссылку',e=>{issuedLinks.delete(slot);e.currentTarget.parentElement.remove();},'quiet'));
  };
  if(current)freshSlot.append(resultBox(current));
  const inviteStatus=i=>i.claimed_at?'Использовано':i.cancelled_at?'Отменено':new Date(i.expires_at)<new Date()?'Срок истёк':'Ожидает вступления';
  return h('section',{class:'v3-panel'},caption('Мастера'),button('Обновить',()=>o.refresh(),'quiet'),team,
-  h('h3',{},'Подключить нового мастера'),p('Имя и доступ к каталогу и объектам компании готовятся сразу. Пароль и электронная почта мастера не требуются.'),
+  h('h3',{},'Подключить нового мастера'),p('Сначала укажи имя. Мастер откроет персональное приглашение на своём телефоне и получит готовый профиль, объекты и прайс. Вход без почты и пароля; личную ссылку восстановления создаёт и хранит только сам мастер.'),
   create,freshSlot,
   h('h3',{},'Персональные приглашения'),invites.length?null:p('Приглашений пока нет.'),
   ...invites.map(i=>h('article',{class:'crew-card'},

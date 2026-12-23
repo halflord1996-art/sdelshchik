@@ -37,6 +37,7 @@ async function rpc(name,args,user){
   case'v3_enable_company':if(role!=='lead')throw Error('permission');enabled=true;return null;
   case'v3_notifications':return clone({notifications:notes,unread:notes.filter(n=>!n.read_at).length});
   case'v3_mark_notification':notes.find(n=>n.id===args.p_id).read_at=new Date().toISOString();return null;
+  case'v3_create_object_with_plan':{if(role!=='lead'&&args.p_plans.length)throw Error('permission');let prior=objects.find(o=>o.key===args.p_key);if(prior)return prior.id;let id='new'+objects.length;objects.push({id,name:args.p_name,archived_at:null,key:args.p_key});plans.push(...args.p_plans.map(x=>({...x,object_id:id})));return id;}
   case'v3_create_object':{let id='new'+objects.length;objects.push({id,name:args.p_name,archived_at:null});return id;}
   case'v3_issue_recovery':recovery=true;return 'a'.repeat(64);
   case'v3_save_report':{

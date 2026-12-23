@@ -17,7 +17,7 @@ try{
 }catch(e){configError=e.message;}
 const {production,v3,url,key,callback,namespace,authStorageKey,turnstileSiteKey,guestPrefix=''}=config??{};
 const scopeKey=prefix=>guestPrefix+prefix;
-$('crew-release-label').textContent=production?'Бригада':v3?'Тестовая версия 3.0 · Компания':'Тестовая версия · Бригада';
+$('crew-release-label').textContent=production?(v3?'Компания':'Бригада'):v3?'Тестовая версия 3.0 · Компания':'Тестовая версия · Бригада';
 const query=new URLSearchParams(location.search);
 const personalInvite=v3?fragmentInvite(location.hash):null;
 const personalRecovery=v3&&!personalInvite?fragmentRecovery(location.hash):null;
@@ -30,7 +30,7 @@ function accessMode(){
  $('join-name').required=legacy;$('invite-code').required=legacy;$('v3-token').required=v3&&!legacy;
  if(v3){
   $('join-title').textContent=mode==='recover'?'Восстановить доступ':'Вступить в компанию';
-  $('v3-access-help').textContent=mode==='recover'?'Введи свой сохранённый код восстановления. Не передавай его другим.':mode==='invite'?'Руководитель пришлёт персональную ссылку на готовое рабочее пространство. Почта не нужна.':'Короткий код действует 24 часа.';
+  $('v3-access-help').textContent=mode==='recover'?'Вставь свою личную сохранённую ссылку или код. Работы и расчёты будут перенесены на этот телефон; старый доступ к этой компании закроется. Код одноразовый.':mode==='invite'?'Приглашение создаёт личный профиль в компании с заданным руководителем именем. Подключайся только на своём устройстве. После входа сохрани личную ссылку восстановления.':'Короткий код действует 24 часа.';
  }
  return mode;
 }
@@ -131,7 +131,8 @@ function panel(which,focus=false){
  show('profile-panel',which==='profile'&&!!actor);
  show('local-profile',which==='profile'&&isGuest());
  show('crew-login-box',!actor);show('master-login',!actor);markDirections();paintCrew();
- show('signout',!!actor&&!actor.is_anonymous);show('return-dashboard',!!actor&&!!crewRows.length&&which==='profile');show('device-local-export',!!actor&&!!guest);
+ show('signout',!!actor&&!actor.is_anonymous);show('manage-companies',v3&&which==='profile'&&!!actor&&!actor.is_anonymous);show('return-dashboard',!!actor&&!!crewRows.length&&which==='profile');show('device-local-export',!!actor&&!!guest);
+ if(v3&&$('profile-recovery'))show('profile-recovery',which==='profile'&&!!actor?.is_anonymous&&crewRows.some(r=>r.role!=='lead'));
  show('go-profile',which!=='profile'&&(!!actor||!!guest));
  show('workspace-tabs',which!=='dashboard'&&(!!actor||!!guest));
  show('route-bar',which!=='dashboard');
@@ -334,11 +335,12 @@ async function render(client,session=undefined){
   else panel('crew');
  }
 }
-function openDashboard(id,object=null){
+function openDashboard(id,object=null,restoreAccess=false){
  const row=crewRows.find(x=>x.crews.id===id);
  if(!actor||!row)return;
  selectedCrew=id;msg('');panel('dashboard');
- dashboard.enter({id,user:actor.id,name:row.crews.name,role:row.role,object});
+ dashboard.enter({id,user:actor.id,name:row.crews.name,role:row.role,object,anonymous:actor.is_anonymous===true});
+ if(restoreAccess&&v3&&row.role!=='lead')dashboard.showRecovery();
 }
 function form(id,run){$(id).onsubmit=async e=>{e.preventDefault();const controls=[...e.target.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);msg('');try{await run(e);}catch(e){msg(e.message);}finally{controls.forEach(b=>b.disabled=false);}};}
 if(configError||!url||!key){msg(configError??'Тестовое подключение не настроено. Нужны URL Supabase и публичный ключ.');}
@@ -364,6 +366,7 @@ else{
  });
  $('open-dashboard').onclick=()=>openDashboard($('my-crews').value);
  $('return-dashboard').onclick=()=>openDashboard(selectedCrew??crewRows[0]?.crews.id);
+ $('manage-companies').onclick=()=>{if(!v3||!actor||actor.is_anonymous)return;crewMode='lead';crewResult();panel('crew',true);};
  $('my-crews').onchange=()=>{selectedCrew=$('my-crews').value;};
  if(v3){
   for(const id of ['guest-start','profile-panel','local-profile']){
@@ -373,10 +376,20 @@ else{
    const link=document.createElement('a');link.href='./former.html';link.textContent='Расчёты с прежней компанией';link.className='quiet';$(id).append(link);
   }
   $('start-join').textContent='Вступить по приглашению';$('go-crew').textContent='Вступить по приглашению';
+  const restoreAccess=document.createElement('button');restoreAccess.type='button';restoreAccess.id='profile-recovery';restoreAccess.textContent='Восстановление доступа на другом телефоне';restoreAccess.hidden=true;
+  $('return-dashboard').after(restoreAccess);
+  restoreAccess.onclick=()=>{
+   const row=crewRows.find(r=>r.crews.id===selectedCrew&&r.role!=='lead')??crewRows.find(r=>r.role!=='lead');
+   if(row)openDashboard(row.crews.id,null,true);
+  };
+  for(const id of ['guest-start','local-profile']){
+   const link=document.createElement('a');link.href='./team.html?open=join&access=recover';link.textContent='Уже есть аккаунт мастера? Восстановить доступ';$(id).append(link);
+  }
   $('crew-form').querySelector('label').firstChild.textContent='Название компании / бригады';
   $('crew-form').querySelector('button').textContent='Создать компанию';
   $('join-mode').onchange=()=>{ $('v3-token').value='';crewResult();accessMode(); };
   if(personalInvite||personalRecovery){$('join-mode').value=personalInvite?'invite':'recover';$('v3-token').value=personalInvite??personalRecovery;}
+  else if(requested==='join'&&query.get('access')==='recover')$('join-mode').value='recover';
  }
  accessMode();
  guest=readGuest();if(!guestReadable)msg('Не удалось прочитать локальные данные. Не очищай данные сайта.');
@@ -493,11 +506,12 @@ else{
    await client.rpc(mode==='recover'?'v3_recover':'v3_claim_invite',{p_token:secureToken});
   if(r.error)error();
   if(r.data?.status==='limited')throw Error('Слишком много попыток. Попробуй через 15 минут.');
+  if(mode==='recover'&&r.data?.status==='already_member'&&!r.data.crew_id)throw Error('В этом браузере уже есть другой профиль мастера. Для переноса используй свой браузер на новом устройстве без другого профиля.');
   if(!['joined','recovered','already_member'].includes(r.data?.status))throw Error(mode==='recover'?'Код восстановления неверный, просрочен или использован.':'Приглашение неверное, просрочено или использовано. Попроси новое у руководителя.');
   const already=r.data.status==='already_member';
   $('invite-code').value='';$('v3-token').value='';currentPanel='crew';await render(client);
   if(already){crewResult(alreadyMemberText(crewRows,r.data.crew_id));if(v3&&r.data.crew_id)openDashboard(r.data.crew_id);}
-  else {if(currentPanel!=='dashboard'||selectedCrew!==r.data.crew_id)openDashboard(r.data.crew_id);msg(mode==='recover'?'Доступ восстановлен.':v3?'Ты в компании.':'Ты в бригаде.');}
+  else {if(currentPanel!=='dashboard'||selectedCrew!==r.data.crew_id)openDashboard(r.data.crew_id);msg(mode==='recover'?'Доступ восстановлен. Сохрани новую ссылку восстановления.':v3?(r.data.name?'Ты в компании: '+r.data.name+'. Сохрани личную ссылку восстановления.':'Ты в компании. Сохрани личную ссылку восстановления.'):'Ты в бригаде.');}
  });
  const clearCode=()=>{show('code-label',false);$('created-code').value='';};
  $('lead-crews').onchange=clearCode;

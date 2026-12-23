@@ -6,11 +6,11 @@ const page=name=>fileURLToPath(new URL(name,import.meta.url));
 const root=page('.');
 export default defineConfig(({mode})=>{
  const env={...loadEnv(mode,root,'VITE_'),...process.env};
- if(mode==='live' && env.VITE_SDELSHCHIK_PROFILE?.trim()!=='production'){
-  throw new Error('Production deployment requires VITE_SDELSHCHIK_PROFILE=production and a separate Supabase project.');
+ if(mode==='live' && !['production','production-v3'].includes(env.VITE_SDELSHCHIK_PROFILE?.trim())){
+  throw new Error('Production deployment requires VITE_SDELSHCHIK_PROFILE=production or production-v3 and a separate Supabase project.');
  }
  const profile=env.VITE_SDELSHCHIK_PROFILE?.trim()||'test';
- const deploy=profile==='production'
+ const deploy=['production','production-v3'].includes(profile)
   ? {VITE_PRODUCTION_SUPABASE_URL:env.VITE_PRODUCTION_SUPABASE_URL,VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY}
   : {VITE_SUPABASE_URL:env.VITE_SUPABASE_URL,VITE_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY};
  const selected={VITE_SDELSHCHIK_PROFILE:profile,VITE_TURNSTILE_SITE_KEY:env.VITE_TURNSTILE_SITE_KEY,...deploy};
@@ -21,6 +21,12 @@ export default defineConfig(({mode})=>{
    .replace('<h1>Сдельщик 2.0</h1>','<h1>Сдельщик 3.0</h1>')
    .replace('⚒ Сдельщик</h1>','⚒ Сдельщик 3.0 · Тест</h1>')
    .replaceAll('Вступить по коду</a>','Вступить по приглашению</a>');
+   if(profile==='production-v3')return html
+   .replace(/<title>([^<]*)<\/title>/,(_match,title)=>'<title>'+title.replace(' · Тест','').replace('Сдельщик 2.0','Сдельщик 3.0')+'</title><meta name="sdel-release" content="production-v3">')
+   .replace('<h1>Сдельщик 2.0</h1>','<h1>Сдельщик 3.0</h1>')
+   .replace('⚒ Сдельщик</h1>','⚒ Сдельщик 3.0</h1>')
+   .replace('Сдельщик 3.0 · Тест</p>','Сдельщик 3.0</p>')
+   .replaceAll('Вступить по коду</a>','Вступить по приглашению</a>');
    return profile==='production'?html.replace('<title>Сдельщик · Тест</title>','<title>Сдельщик</title>'):html;}}],
-  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html'),...(profile==='test-v3'?{feedback:page('./feedback.html'),former:page('./former.html')}:{})}}}};
+  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html'),...(['test-v3','production-v3'].includes(profile)?{feedback:page('./feedback.html'),former:page('./former.html')}:{})}}}};
 });

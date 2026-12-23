@@ -64,7 +64,7 @@ for await(const line of readline.createInterface({input:process.stdin,crlfDelay:
    const keys=Object.keys(m.args);
    if(!/^[a-z_][a-z0-9_]*$/.test(m.fn)||keys.some(k=>!/^[a-z_][a-z0-9_]*$/.test(k)))throw Error('invalid RPC syntax');
    const args=keys.map((key,i)=>key+'=> $'+(i+1)).join(',');
-   const values=keys.map(k=>{const v=m.args[k];return (v&&typeof v==='object'&&(!Array.isArray(v)||v.some(x=>typeof x==='object')))?JSON.stringify(v):v;});
+   const values=keys.map(k=>{const v=m.args[k];return (k==='p_plans'||(v&&typeof v==='object'&&(!Array.isArray(v)||v.some(x=>typeof x==='object'))))?JSON.stringify(v):v;});
    data=(await db.query('select public.'+m.fn+'('+args+') as val',values)).rows[0].val;
   }else if(m.op==='sql'){
    await actor(m.user);
@@ -587,6 +587,10 @@ class BrowserScenario:
         self.lead=None if hosted else self.api.ensure_user(self.email,'Артём Browser QA')
         self.name='Компания Browser QA '+str(time.time_ns())[-10:]
         self.hosted=hosted is not None
+        self.reuse=(os.environ.get('SDEL_V3_QA_REUSE_COMPANY') if hosted else None)
+        if self.reuse:
+            self.crew=str(uuid.UUID(self.reuse));self.name=os.environ['SDEL_V3_QA_REUSE_NAME']
+            assert re.fullmatch(r'Компания Browser QA [0-9]{10}',self.name)
         self.c,p=context(browser,self.api,True);self.l=p
         self.mctx,self.m=context(browser,self.api)
         self.pctx,self.partner=context(browser,self.api)
@@ -606,12 +610,19 @@ class BrowserScenario:
         if p.locator('#dashboard-panel').is_visible() and not p.locator('#crew-form').is_visible():
             btn(p,'Профиль',p.locator('#dashboard-panel')).click()
             # Existing company settings appear in the normal route; don't enable existing crews.
-            btn(p,'Бригада').click()
+            btn(p,'Управление компаниями').click()
         expect(p.locator('#crew-form')).to_be_visible(timeout=30000 if self.hosted else 15000)
-        p.locator('#crew-name').fill(self.name);p.locator('#crew-form button').click()
-        self.open_dashboard(p)
-        self.lead=self.lead or self.api.leader_id
-        self.crew=self.api.created_companies[(self.lead,self.name)];assert self.crew
+        if not self.reuse:
+            p.locator('#crew-name').fill(self.name);p.locator('#crew-form button').click()
+            self.open_dashboard(p)
+            self.lead=self.lead or self.api.leader_id
+            self.crew=self.api.created_companies[(self.lead,self.name)];assert self.crew
+        else:
+            self.lead=self.api.leader_id
+            before=self.db.rpc(self.lead,'crew_app_state',p_crew=self.crew)
+            assert len(before['members'])==1 and not before['reports'] and not before['objects'],'only empty synthetic QA company may be reused'
+            assert not self.db.rpc(self.lead,'v3_company_state',p_crew=self.crew)['catalog']
+            self.open_dashboard(p)
         expect(p.locator('#dashboard-panel')).to_contain_text(self.name)
         expect(btn(p,'Мастера',p.locator('#dashboard-panel nav'))).to_be_visible()
         self.l.reload();self.open_dashboard(p);expect(btn(p,'Мастера',p.locator('#dashboard-panel nav'))).to_be_visible()
@@ -658,11 +669,20 @@ class BrowserScenario:
         return next(x['id'] for x in self.db.rpc(self.lead,'crew_app_state',p_crew=self.crew)['members'] if x['name']=='Влад Browser QA') if p==self.m else None
     def run(self):
         s=self.s;p=self.l;m=self.m
-        s.case('B01','Desktop: вход руководителя, создание одной компании, кабинет после reload',self.open_lead)
+        s.case('B01','Desktop: вход руководителя, '+('переоткрытие ранее созданной синтетической компании' if self.reuse else 'создание одной компании')+', кабинет после reload',self.open_lead)
         def invite():
             self.link=self.issue_invite('Влад Browser QA')
             self.master=self.use_invite(m,self.link);assert self.master
             none_hidden(m)
+            box=self.dashboard(m);expect(box.get_by_role('button',name='Настроить восстановление',exact=True)).to_be_visible()
+            # First login stays in the work workspace; recovery setup is an
+            # obvious extra action, not an email/password blockade.
+            expect(box.get_by_role('button',name='Добавить работы',exact=True).first).to_be_visible()
+            btn(m,'Профиль',box).click()
+            expect(m.locator('#profile-recovery')).to_be_visible()
+            m.locator('#profile-recovery').click()
+            expect(box.get_by_role('heading',name='Восстановление доступа',exact=True)).to_be_visible()
+            nav(m,'Главная')
         s.case('B02','Персональная ссылка из кабинета руководителя открывает мастера на мобильном',invite,['B01'])
         def partner():
             self.link2=self.issue_invite('Денис Browser QA')
@@ -709,9 +729,21 @@ class BrowserScenario:
             nav(p,'Объекты')
             box.get_by_text('Новый объект',exact=True).click()
             box.get_by_label('Название объекта').fill(self.object)
+            btn(p,'+ Добавить вид работы',box).click()
+            initial=box.get_by_label('Прайс, план 1',exact=True)
+            option=initial.locator('option').filter(has_text=re.compile('^'+re.escape(self.kind)+r' · шт'))
+            initial.select_option(option.get_attribute('value'))
+            expect(box.get_by_label('Единица, план 1',exact=True)).to_have_value('шт')
+            box.get_by_label('Количество, план 1',exact=True).fill('10')
+            btn(p,'+ Добавить вид работы',box).click()
+            box.get_by_label('Вид работы, план 2',exact=True).fill('Кабель QA')
+            box.get_by_label('Единица, план 2',exact=True).fill('м')
+            box.get_by_label('Количество, план 2',exact=True).fill('5.125')
             btn(p,'Создать объект',box).click();expect(box.get_by_role('heading',name=self.object)).to_be_visible()
-            self.obj=next(x['id'] for x in self.db.rpc(self.lead,'crew_app_state',p_crew=self.crew)['objects'] if x['name']==self.object)
-        s.case('B05','Руководитель создаёт общий тариф и объект через интерфейс',setup_catalog_object,['B03'])
+            state=self.db.rpc(self.lead,'crew_app_state',p_crew=self.crew)
+            self.obj=next(x['id'] for x in state['objects'] if x['name']==self.object)
+            assert {(x['kind'],x['unit'],x['quantity']) for x in state['plans'] if x['object_id']==self.obj}=={(self.kind,'шт',10),('Кабель QA','м',5.125)}
+        s.case('B05','Руководитель создаёт общий тариф и объект с двумя планами через интерфейс',setup_catalog_object,['B03'])
         def master_save():
             m.reload();self.open_dashboard(m)
             expect(btn(m,'Добавить работы',self.dashboard(m))).to_be_visible()
@@ -740,6 +772,10 @@ class BrowserScenario:
         s.case('B07','Финансовый кабинет мастера показывает только его 2 400₽',master_finance,['B06'])
         def personal():
             c,page=context(self.browser,self.api);page.goto(BASE+'/')
+            reentry=page.get_by_role('link',name='Уже есть аккаунт мастера? Восстановить доступ',exact=True).filter(visible=True)
+            expect(reentry).to_be_visible()
+            assert 'open=join&access=recover' in reentry.get_attribute('href')
+
             page.locator('#firstName').fill('Личный QA');btn(page,'Монтаж дверей').click()
             btn(page,'История').click();page.locator('#historyDate').fill(DAY)
             btn(page,'Добавить работы за этот день').click();expect(page.locator('#date')).to_have_value(DAY)
@@ -843,6 +879,7 @@ class BrowserScenario:
         def merge_ui():
             nav(m,'Объекты');box=self.dashboard(m);box.get_by_text('Новый объект',exact=True).click()
             box.get_by_label('Название объекта').fill('Дубликат объекта QA')
+            assert not box.get_by_role('button',name='+ Добавить вид работы',exact=True).count()
             btn(m,'Создать объект',box).click();expect(box.get_by_role('heading',name='Дубликат объекта QA')).to_be_visible()
             nav(p,'Объекты');leadbox=self.dashboard(p);btn(p,'Обновить',leadbox).click()
             btn(p,'Дубликат объекта QA',leadbox).click();leadbox.get_by_text('Объединить дубликаты',exact=True).click()
@@ -853,14 +890,28 @@ class BrowserScenario:
             assert any(x['target_id']==self.obj for x in state['merged_objects'])
         s.case('B17','Мастер создаёт недостающий объект; руководитель явно объединяет дубль',merge_ui,['B12'])
         def recover_ui():
-            nav(m,'Главная');box=self.dashboard(m);btn(m,'Бригада',box).click();btn(m,'Создать код восстановления',box).click()
+            nav(m,'Главная');box=self.dashboard(m);btn(m,'Настроить восстановление',box).click()
+            expect(box.get_by_role('heading',name='Восстановление доступа',exact=True)).to_be_visible()
+            btn(m,'Создать код восстановления',box).click()
             field=box.get_by_label('Ссылка восстановления');expect(field).to_be_visible();link=field.input_value()
             assert '#recover=' in link
-            c,new=context(self.browser,self.api);new.goto(link)
+            token=urlsplit(link).fragment.split('=',1)[1]
+            assert token not in m.evaluate('JSON.stringify(localStorage)') and token not in m.evaluate('JSON.stringify(sessionStorage)')
+            btn(m,'Я сохранил ссылку',box).click();expect(box.get_by_label('Ссылка восстановления')).to_have_count(0)
+            nav(m,'Главная');expect(box.get_by_role('button',name='Настроить восстановление',exact=True)).to_have_count(0)
+            # Other-device direct entry works without a mailbox and without
+            # entering account identifiers belonging to other masters.
+            c,new=context(self.browser,self.api);new.goto(BASE+'/team.html?open=join&access=recover')
+            expect(new.locator('#join-mode')).to_have_value('recover')
+            new.locator('#v3-token').fill(link)
             new.get_by_role('button',name=re.compile('Вступить|Восстановить')).first.click()
             expect(new.locator('#dashboard-panel')).to_be_visible()
+            newbox=self.dashboard(new)
+            # A transferred session needs its own fresh backup link.
+            expect(newbox.get_by_role('button',name='Настроить восстановление',exact=True)).to_be_visible()
             nav(new,'Финансы');expect(new.locator('#dashboard-panel').get_by_text(re.compile(r'1[\s\u00a0\u202f]?400')).first).to_be_visible()
             denied(lambda:self.db.rpc(self.master,'v3_finance_state',p_crew=self.crew))
+            assert token not in new.evaluate('JSON.stringify(localStorage)') and token not in new.evaluate('JSON.stringify(sessionStorage)')
             c.close()
         s.case('B14','Восстановление мастера в новом мобильном браузере возвращает долг и закрывает старый доступ',recover_ui,['B11'])
         def category_filter():

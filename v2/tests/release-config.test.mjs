@@ -57,3 +57,14 @@ test('production requires a real-format public challenge key and refuses vendor 
  }
  assert.equal(releaseConfig({},'http://127.0.0.1:4173/team.html').turnstileSiteKey,null);
 });
+
+test('production V3 preserves existing production auth and draft keys, rejects test project, requires CAPTCHA',()=>{
+ const env={...production,VITE_PRODUCTION_SUPABASE_URL:endpoint('qewjvqdjuqjwrxiemjie')};
+ const v2=releaseConfig(env,href);
+ const v3=releaseConfig({...env,VITE_SDELSHCHIK_PROFILE:'production-v3'},href);
+ assert(v3.production&&v3.v3);
+ assert.equal(v3.callback,PRODUCTION_SITE);
+ for(const key of ['namespace','authStorageKey','guestPrefix'])assert.equal(v3[key],v2[key]);
+ assert.throws(()=>releaseConfig({...env,VITE_SDELSHCHIK_PROFILE:'production-v3',VITE_PRODUCTION_SUPABASE_URL:endpoint(KNOWN_TEST_PROJECT)},href));
+ assert.throws(()=>releaseConfig({...env,VITE_SDELSHCHIK_PROFILE:'production-v3',VITE_TURNSTILE_SITE_KEY:undefined},href),/Turnstile/);
+});
