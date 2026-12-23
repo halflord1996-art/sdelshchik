@@ -73,11 +73,11 @@ for await(const line of readline.createInterface({input:process.stdin,crlfDelay:
    await db.exec('reset role');data=(await db.query(m.sql,m.args??[])).rows;
   }else throw Error('bad operation');
   console.log(JSON.stringify({ok:true,data:data??null}));
- }catch(e){console.log(JSON.stringify({ok:false,code:e.code??'FIXTURE',message:e.message}));}
+ }catch(e){console.log(JSON.stringify({ok:false,code:e.code??'FIXTURE',message:e.message,detail:e.detail??null}));}
 }
 """
 class DatabaseError(Exception):
-    def __init__(self, result): super().__init__(f'{result["code"]}: {result["message"]}');self.code=result['code']
+    def __init__(self, result): super().__init__(f'{result["code"]}: {result["message"]}');self.code=result['code'];self.message=result['message'];self.detail=result.get('detail')
 class DB:
     def __init__(self):
         self.proc=subprocess.Popen(['node','--input-type=module','-e',BRIDGE],cwd=ROOT,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=sys.stderr,text=True,bufsize=1)
@@ -150,7 +150,10 @@ class Scenario:
     def item(self,qty,kind=None,rate=None):
         return {'kind':kind or self.kind,'unit':self.unit,'quantity':qty,'rate_kopecks':rate}
     def save(self,who,qty,people=(),key=None,obj=None,extra=(),day=DAY,rate=1):
-        return self.rpc(who,'v3_save_report',p_crew=self.crew,p_object=obj or self.obj,p_day=day,p_items=[self.item(qty,rate=rate),*extra],p_participants=list(people),p_note='QA',p_key=key or uid())
+        items=[self.item(qty,rate=rate),*extra]
+        catalog=self.company(who)['catalog']
+        for i in items:i['expected_rate_kopecks']=next((c['rate_kopecks'] for c in catalog if c.get('active',True) and c['kind']==i['kind'] and c['unit']==i['unit']),None)
+        return self.rpc(who,'v3_save_report',p_crew=self.crew,p_object=obj or self.obj,p_day=day,p_items=items,p_participants=list(people),p_note='QA',p_key=key or uid())
     def payment(self,who,amount,key=None,day=TODAY,target=None):
         return self.rpc(who,'v3_register_payment',p_crew=self.crew,p_user=target or self.owner,p_amount_kopecks=amount,p_paid_on=day,p_method='cash',p_note='QA',p_key=key or uid())
     def notifications(self,who):return self.rpc(who,'v3_notifications',p_crew=self.crew)['notifications']
@@ -498,7 +501,7 @@ class BrowserAPI:
             else:raise AssertionError(f'unimplemented fixture: {req.method} {path}')
         except DatabaseError as e:
             status=403 if e.code=='42501' else 400
-            data={'code':e.code,'message':str(e)}
+            data={'code':e.code,'message':e.message,'details':e.detail}
         except Exception as e:
             status=500;data={'code':'QA_RELAY','message':str(e)};print('RELAY FAILURE',path,type(e).__name__,str(e),flush=True)
         finally:

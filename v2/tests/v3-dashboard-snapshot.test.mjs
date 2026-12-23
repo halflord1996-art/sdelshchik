@@ -1,3 +1,4 @@
+import {rpcWithFixtureQuote} from './fixture-quote.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
@@ -8,7 +9,7 @@ test('Atomic dashboard snapshot reads only current company and current financial
  const db=new PGlite();
  const [lead,master,other,foreignLead,foreignMaster]=Array.from({length:5},randomUUID);
  const as=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id??'']);await db.exec(id?'set role authenticated':'set role anon');};
- const rpc=async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v;
+ const rpc=rpcWithFixtureQuote(async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v);
  const item=q=>JSON.stringify([{kind:'Дверь',unit:'шт.',quantity:q,rate_kopecks:null}]);
  const denied={code:'42501'};
  try{

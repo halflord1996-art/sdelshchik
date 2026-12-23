@@ -14,7 +14,7 @@ try:
   f.master=f.use_invite(m,f.issue_invite('Влад Browser QA'))
   obj=api.rpc(f.lead,'v3_create_object',p_crew=f.crew,p_name='ЖК Клевер QA свежесть')
   api.rpc(f.lead,'v3_catalog_upsert',p_crew=f.crew,p_kind='Дверь',p_unit='шт.',p_rate_kopecks=100000,p_active=True)
-  def save(q):return api.rpc(f.master,'v3_save_report',p_crew=f.crew,p_object=obj,p_day=qa.TODAY,p_items=[dict(kind='Дверь',unit='шт.',quantity=q)],p_participants=[],p_note='Synthetic QA',p_key=str(uuid.uuid4()))
+  def save(q):return api.rpc(f.master,'v3_save_report',p_crew=f.crew,p_object=obj,p_day=qa.TODAY,p_items=[dict(kind='Дверь',unit='шт.',quantity=q,expected_rate_kopecks=100000)],p_participants=[],p_note='Synthetic QA',p_key=str(uuid.uuid4()))
   rid=save(5)
   m.goto(qa.BASE+'/team.html?open=records');expect(f.dashboard(m)).to_contain_text('Корпоративный журнал');expect(f.dashboard(m)).to_contain_text('Дверь — 5')
   assert m.locator('#history-panel').is_hidden()

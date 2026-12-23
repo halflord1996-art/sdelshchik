@@ -1,3 +1,4 @@
+import {rpcWithFixtureQuote} from './fixture-quote.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile,readdir } from 'node:fs/promises';
@@ -8,7 +9,7 @@ test('V3 additive finance upgrade: cancellation audit, notices, disconnected set
  const db=new PGlite();
  const [lead,owner,partner,outsider,replacement]=Array.from({length:5},randomUUID);
  const denied={code:'42501'},bad={code:'22023'},stale={code:'40001'};
- const rpc=async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v;
+ const rpc=rpcWithFixtureQuote(async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v);
  const as=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id??'']);await db.exec(id?'set role authenticated':'set role anon');};
  const day='2026-12-09';
  const door=(quantity=6)=>({kind:'Монтаж',unit:'шт',quantity,rate_kopecks:1});

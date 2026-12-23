@@ -54,6 +54,7 @@ class Fixture:
    body=[dict(role='master',crews={'id':CID,'name':'QA Бригада'})] if self.joined and MID in uid else []
   elif path=='/rest/v1/rpc/v3_recover':
    assert data['p_token']==MASTER_TOKEN;self.joined=True;body={'status':'recovered','crew_id':CID}
+  elif path=='/rest/v1/rpc/v3_dashboard_state':body={'state':{'my_user_id':MID,'my_role':'master','members':[],'objects':[],'reports':[],'notifications':[]},'company':{'enabled':True,'has_recovery':False,'members':[],'catalog':[]},'finance':{'members':[],'payments':[],'accruals':[],'rate_proposals':[]},'notifications':{'notifications':[],'unread':0}}
   elif path=='/rest/v1/rpc/crew_app_state':body={'my_user_id':MID,'my_role':'master','members':[],'objects':[],'reports':[],'notifications':[]}
   elif path=='/rest/v1/rpc/v3_company_state':body={'enabled':True,'has_recovery':False,'members':[],'catalog':[]}
   elif path=='/rest/v1/rpc/v3_finance_state':body={'members':[],'payments':[],'accruals':[],'rate_proposals':[]}

@@ -1,3 +1,4 @@
+import {rpcWithFixtureQuote} from './fixture-quote.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
@@ -10,7 +11,7 @@ test('V3 extension: audited membership, category, plans, object notifications',a
  let crew,otherCrew,object,secondObject,report,payment,recovery,category,oldHistory,oldItems;
  const as=async uid=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[uid??'']);await db.exec(uid?'set role authenticated':'set role anon')};
  const admin=async()=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub','',false)")};
- const rpc=async (name,...a)=>(await db.query('select public.'+name+'('+a.map((_,i)=>'$'+(i+1)).join(',')+') as v',a)).rows[0].v;
+ const rpc=rpcWithFixtureQuote(async (name,...a)=>(await db.query('select public.'+name+'('+a.map((_,i)=>'$'+(i+1)).join(',')+') as v',a)).rows[0].v);
  const deny=async p=>assert.rejects(p,{code:'42501'});
  const raw=async(sql,args=[])=>{await admin();return (await db.query(sql,args)).rows};
  const company=()=>rpc('v3_company_state',crew);

@@ -1,3 +1,4 @@
+import {rpcWithFixtureQuote} from './fixture-quote.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile,readdir } from 'node:fs/promises';
@@ -13,7 +14,7 @@ const boot=async()=>{const db=new PGlite();
  grant usage on schema auth to authenticated;`);
  const as=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id??'']);await db.exec(id?'set role authenticated':'set role anon')};
  const admin=async()=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub','',false)")};
- const rpc=async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v;
+ const rpc=rpcWithFixtureQuote(async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v);
  const apply=async subset=>{for(const f of subset)await db.exec(await readFile(new URL(f,dir),'utf8'))};
  const user=async(name,verified=false)=>{const id=randomUUID();await db.query('insert into auth.users values($1,$2,case when $2::text is null then null else now() end)',[id,verified?id+'@example.test':null]);await db.query('insert into public.profiles values($1,$2)',[id,name]);return id};
  return {db,as,admin,rpc,apply,user};};

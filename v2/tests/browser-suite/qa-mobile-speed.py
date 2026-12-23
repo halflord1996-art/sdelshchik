@@ -42,12 +42,12 @@ def team(browser,db):
     name='ЖК Море '+'Д'*110
     obj=db.rpc(flow.lead,'v3_create_object',p_crew=flow.crew,p_name=name)
     # Seed one truthful previous report, then select previous work types and quantity as a new action.
-    db.rpc(flow.master,'v3_save_report',p_crew=flow.crew,p_object=obj,p_day=qa.DAY,p_items=[{'kind':k,'unit':'шт','quantity':1} for k in kinds],p_participants=[],p_note='',p_key=qa.uid())
+    db.rpc(flow.master,'v3_save_report',p_crew=flow.crew,p_object=obj,p_day=qa.DAY,p_items=[{'kind':k,'unit':'шт','quantity':1,'expected_rate_kopecks':r} for k,r in zip(kinds,[80000,10000,15000,20000])],p_participants=[],p_note='',p_key=qa.uid())
     p.reload();flow.open_dashboard(p);box=flow.dashboard(p)
     box.get_by_role('button',name='Добавить работы',exact=True).click()
     form=p.locator('[data-testid=crew-report-form]')
     # Count UI operations, not human latency: choose object, repeat list, open batch quantity, fill, apply, save.
-    form.get_by_label('Объект').select_option(obj)
+    form.get_by_label('Объект',exact=True).select_option(obj)
     form.get_by_role('button',name='Повторить виды работ из последней записи').click()
     expect(form.locator('fieldset.crew-item')).to_have_count(4)
     form.get_by_text('Одинаковое количество работ?',exact=True).click()

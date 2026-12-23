@@ -1,3 +1,4 @@
+import {rpcWithFixtureQuote} from './fixture-quote.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile,readdir} from 'node:fs/promises';
@@ -8,7 +9,7 @@ test('3.0 atomic create object + optional plan and replay',async t=>{
  const db=new PGlite(),[lead,master,otherLead]=[randomUUID(),randomUUID(),randomUUID()];
  const actor=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id??'']);await db.exec(id?'set role authenticated':'set role anon');};
  const admin=async()=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub','',false)");};
- const rpc=async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v;
+ const rpc=rpcWithFixtureQuote(async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v);
  const create=(c,name,plans,key=randomUUID())=>rpc('v3_create_object_with_plan',c,name,JSON.stringify(plans),key);
  const sample=[{kind:'  Монтаж ',unit:' штук ',quantity:100},{kind:'Кабель',unit:'м',quantity:1.125}];
  let crew,otherCrew,old,object,workerObject,reqKey=randomUUID(),oldState,oldAudit;

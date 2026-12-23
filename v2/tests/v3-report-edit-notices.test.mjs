@@ -1,3 +1,4 @@
+import {rpcWithFixtureQuote} from './fixture-quote.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile,readdir} from 'node:fs/promises';
@@ -8,7 +9,7 @@ import {reportChangeLines} from '../web/crew-dashboard.js';
 test('Company report edit notices are private, exact and retry-safe',async t=>{
  const db=new PGlite(),[lead,owner,partner,unrelated,outsider]=Array.from({length:5},randomUUID);
  const as=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id??'']);await db.exec(id?'set role authenticated':'set role anon');};
- const rpc=async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v;
+ const rpc=rpcWithFixtureQuote(async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v);
  const door=(quantity,rate_kopecks=9999999)=>({kind:'Двери',unit:'шт',quantity,rate_kopecks});
  const item=(q,price=9999999)=>JSON.stringify([door(q,price)]);
  const denied={code:'42501'},stale={code:'40001'},day='2026-12-21',day2='2026-12-22';

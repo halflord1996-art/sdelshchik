@@ -1,3 +1,4 @@
+import {rpcWithFixtureQuote} from './fixture-quote.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile,readdir } from 'node:fs/promises';
@@ -9,7 +10,7 @@ test('V3 isolated company finance, correction, plans and recovery with real SQL 
  // Deterministic UUID ordering makes cent-allocation/recovery assertions reproducible.
  const [lead,owner,partner,third,fourth,outsider,replacement,visitor]=Array.from({length:8},(_,i)=>'00000000-0000-4000-8000-00000000000'+(i+1));
  const denied={code:'42501'},bad={code:'22023'},stale={code:'40001'};
- const rpc=async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v;
+ const rpc=rpcWithFixtureQuote(async(name,...args)=>(await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') as v',args)).rows[0].v);
  const as=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id??'']);await db.exec(id?'set role authenticated':'set role anon');};
  const today='2026-12-09',previous='2026-11-30';
  const doors=(quantity=6,rate_kopecks=1)=>({kind:'Монтаж дверей',quantity,unit:'шт',rate_kopecks});

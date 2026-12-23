@@ -39,12 +39,15 @@ async function setup(){
  paint(await session());
  client.auth.onAuthStateChange((_event,current)=>paint(current));
  $('device-confirm').onchange=async()=>{try{paint(await session());}catch(e){say(e.message);}};
+ let attachmentWarning='';
  $('feedback-image').onchange=()=>{
   const file=$('feedback-image').files[0];
   $('image-confirm').checked=false;
   $('image-confirm-wrap').hidden=!file;
   $('image-confirm').required=!!file;
-  if(file)try{prepareScreenshotValidation(file);}catch(e){say(e.message);}
+  const prior=attachmentWarning;attachmentWarning='';
+  if(file)try{prepareScreenshotValidation(file);}catch(e){attachmentWarning=e.message;say(attachmentWarning);}
+  if(!attachmentWarning&&prior&&$('feedback-status').textContent===prior)say();
  };
  $('feedback-form').onsubmit=async ev=>{
   ev.preventDefault();if(pending)return;
