@@ -1,0 +1,83 @@
+"""Run after building the isolated 3.1 prototype. Real HTTP and SW; no backend."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import http.server, functools, threading, os, shutil
+from playwright.sync_api import sync_playwright, expect
+
+ROOT=Path(__file__).resolve().parents[1]
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self,*args): pass
+
+def button(page,title): return page.get_by_role('button', name=title, exact=True)
+
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    shutil.copytree(ROOT/'web/dist',root/'test-v31')
+    for path in ('preview','test-v3'):
+        (root/path).mkdir()
+        (root/path/'index.html').write_text('<h1>Outside prototype</h1>')
+    server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Handler,directory=tmp))
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    base=f'http://127.0.0.1:{server.server_port}'
+    with sync_playwright() as pw, pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_BIN','/usr/bin/chromium'), args=['--no-sandbox']) as browser:
+        ctx=browser.new_context(viewport={'width':360,'height':800})
+        p=ctx.new_page()
+        p.goto(base+'/test-v31/')
+        p.wait_for_function('navigator.serviceWorker.controller !== null')
+        expect(p.locator('.pwa-status')).to_contain_text('доступен без интернета')
+        assert p.evaluate("navigator.serviceWorker.getRegistration().then(r=>r.scope)") == base+'/test-v31/'
+        cached=p.evaluate("caches.keys().then(async keys=>(await Promise.all(keys.map(async k=>(await (await caches.open(k)).keys()).map(r=>r.url)))).flat())")
+        assert len(cached)>=10 and all(url.startswith(base+'/test-v31/') and '?' not in url and '#' not in url and 'team.html' not in url for url in cached)
+        print('PASS static cache scope and no account page / query URLs')
+        p.locator('#firstName').fill('QA PWA')
+        p.locator('#welcomeJobs').get_by_role('button',name='Монтаж дверей',exact=True).click()
+        button(p,'Работа').click()
+        p.locator('#site').fill('QA Offline')
+        button(p,'Увеличить: Обычная дверь').click()
+        p.locator('#rows .entry input[type=number]').nth(0).fill('4')
+        p.locator('#rows .entry input[type=number]').nth(1).fill('800')
+        ctx.set_offline(True)
+        expect(p.locator('.pwa-status')).to_contain_text('Нет интернета')
+        p.close()
+        p=ctx.new_page()
+        p.goto(base+'/test-v31/')
+        button(p,'Работа').click()
+        expect(p.locator('#site')).to_have_value('QA Offline')
+        expect(p.locator('#rows .entry input[type=number]').nth(0)).to_have_value('4')
+        print('PASS cold offline restart preserves unfinished draft')
+        p.locator('#saveWorks').click()
+        button(p,'История').click()
+        expect(p.locator('#records .entry')).to_have_count(1)
+        assert '3200' in ''.join(p.locator('#records .entry b').inner_text().split())
+        p.reload()
+        button(p,'История').click()
+        expect(p.locator('#records .entry')).to_have_count(1)
+        assert '3200' in ''.join(p.locator('#records .entry b').inner_text().split())
+        ctx.set_offline(False)
+        expect(p.locator('.pwa-status')).to_contain_text('доступен без интернета')
+        p.reload()
+        button(p,'История').click()
+        expect(p.locator('#records .entry')).to_have_count(1)
+        print('PASS offline 4 × 800 = 3200; restart/reconnect no duplicates')
+        assert p.evaluate("Object.keys(localStorage).filter(x=>x.includes('personal')).every(x=>x.startsWith('sdelshchik-test-v31-personal'))")
+        for path in ('preview','test-v3'):
+            p.goto(base+'/'+path+'/')
+            assert p.evaluate('navigator.serviceWorker.controller===null')
+            assert p.evaluate('navigator.serviceWorker.getRegistration().then(r=>!r)')
+        print('PASS no service-worker control of production or existing QA path')
+        p.goto(base+'/test-v31/?open=records')
+        assert p.locator('.pwa-panel').count()==0
+        assert p.evaluate("caches.keys().then(async keys=>(await Promise.all(keys.map(async k=>(await (await caches.open(k)).keys()).every(r=>!r.url.includes('?'))))).every(Boolean))")
+        print('PASS normal query route receives no install prompt and is not cached')
+        ctx.close()
+        mobile=browser.new_context(user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',viewport={'width':360,'height':800},is_mobile=True,has_touch=True)
+        p=mobile.new_page();p.goto(base+'/test-v31/')
+        expect(p.locator('.pwa-panel')).to_be_visible()
+        expect(p.locator('.pwa-panel')).to_contain_text('резервную копию')
+        assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        button(p,'Позже').click()
+        expect(p.locator('.pwa-panel')).to_be_hidden()
+        p.reload();expect(p.locator('.pwa-panel')).to_be_hidden()
+        print('PASS iOS-UA instructions, 360 px and snooze; physical Safari NOT tested')
+        mobile.close()
+    server.shutdown()

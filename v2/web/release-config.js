@@ -20,14 +20,16 @@ function validPublicKey(key, ref) {
 
 export function releaseConfig(env, href) {
  const profile=env.VITE_SDELSHCHIK_PROFILE?.trim()||'test';
- if(!['test','test-v3','production','production-v3'].includes(profile))throw Error('Неизвестный профиль приложения.');
- const v3=profile==='test-v3'||profile==='production-v3';
+ if(!['test','test-v3','test-v31','production','production-v3'].includes(profile))throw Error('Неизвестный профиль приложения.');
+ const prototype=profile==='test-v31';
+ const v3=['test-v3','test-v31','production-v3'].includes(profile);
  const production=profile==='production'||profile==='production-v3';
  const callback=production?PRODUCTION_SITE:new URL('./',href).href;
  const url=(production?env.VITE_PRODUCTION_SUPABASE_URL:env.VITE_SUPABASE_URL)?.trim();
  const key=(production?env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY)?.trim();
  const turnstileSiteKey=env.VITE_TURNSTILE_SITE_KEY?.trim()||null;
  const ref=projectRef(url);
+ if(prototype && (url||key||turnstileSiteKey))throw Error('Автономный прототип не подключается к серверу.');
  if(v3&&!production&&ref===KNOWN_PRODUCTION_PROJECT)throw Error('Тестовую версию 3.0 нельзя подключить к рабочей базе.');
  if(production){
   if(v3&&ref!==KNOWN_PRODUCTION_PROJECT)throw Error('Рабочая версия 3.0 требует именно рабочий проект Supabase.');
@@ -48,7 +50,7 @@ export function releaseConfig(env, href) {
   authStorageKey=namespace+':auth';
   guestPrefix=namespace+':';
  }else if(v3){
-  namespace='sdelshchik-test-v3:'+(ref??'unconfigured');
+  namespace=(prototype?'sdelshchik-test-v31:':'sdelshchik-test-v3:')+(ref??'unconfigured');
   authStorageKey=namespace+':auth';
   guestPrefix=namespace+':';
  }else if(ref===KNOWN_TEST_PROJECT){

@@ -1,0 +1,42 @@
+// The build script inserts the exact static asset list and version.
+const assets = __ASSETS__;
+const scope = new URL(self.registration.scope);
+const enabled = scope.pathname === '/test-v31/';
+const prefix = 'sdel-pwa:' + scope.href + ':';
+const name = prefix + '__VERSION__';
+const canonical = new URL('index.html', scope).href;
+const allowed = new Set(assets.map(path => new URL(path, scope).href));
+self.addEventListener('install', event => {
+  if (!enabled) return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(name);
+    try {
+      // Never include authenticated endpoints, cookies, redirects or query strings.
+      for (const url of allowed) {
+        const request = new Request(url, {credentials:'omit',cache:'reload',redirect:'error'});
+        const response = await fetch(request);
+        if (!response.ok || response.redirected || response.url !== url) throw new Error('Static asset unavailable');
+        await cache.put(url, response);
+      }
+    } catch(error) {
+      await caches.delete(name);
+      throw error;
+    }
+  })());
+});
+self.addEventListener('activate', event => {
+  if (!enabled) return;
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) if(key.startsWith(prefix) && key !== name) await caches.delete(key);
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch', event => {
+  if (!enabled || event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== scope.origin || url.search || url.hash || !url.pathname.startsWith(scope.pathname)) return;
+  const key = url.href === scope.href ? canonical : url.href;
+  if (!allowed.has(key)) return;
+  // The exact versioned shell and immutable static assets only; never runtime cache.
+  event.respondWith(caches.open(name).then(cache => cache.match(key)).then(response => response || fetch(event.request)));
+});

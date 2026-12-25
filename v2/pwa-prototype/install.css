@@ -1,0 +1,5 @@
+.pwa-panel,.pwa-status{box-sizing:border-box;max-width:100%;overflow-wrap:anywhere}
+.pwa-panel{border:1px solid currentColor;border-radius:14px;padding:.8rem;margin:0 0 .8rem;}
+.pwa-panel p,.pwa-status{font-size:.86rem;line-height:1.4;margin:.35rem 0 .65rem}
+.pwa-panel button{margin:.15rem .35rem .15rem 0}
+.pwa-panel[hidden],.pwa-panel button[hidden]{display:none!important}

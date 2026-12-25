@@ -16,10 +16,10 @@ export default defineConfig(({mode})=>{
  const selected={VITE_SDELSHCHIK_PROFILE:profile,VITE_TURNSTILE_SITE_KEY:env.VITE_TURNSTILE_SITE_KEY,...deploy};
  releaseConfig(selected,'https://sdelshchik.ru/preview/team.html');
  return {base:'./',define:{__SDEL_RUNTIME_CONFIG__:JSON.stringify(selected)},
-  plugins:[{name:'release-title',transformIndexHtml(html){if(profile==='test-v3')return html
-   .replace(/<title>[^<]*<\/title>/,'<title>Сдельщик 3.0 · Тест</title><meta name="sdel-release" content="test-v3">')
-   .replace('<h1>Сдельщик 2.0</h1>','<h1>Сдельщик 3.0</h1>')
-   .replace('⚒ Сдельщик</h1>','⚒ Сдельщик 3.0 · Тест</h1>')
+  plugins:[{name:'release-title',transformIndexHtml(html){if(['test-v3','test-v31'].includes(profile))return html
+   .replace(/<title>[^<]*<\/title>/,'<title>Сдельщик '+(profile==='test-v31'?'3.1':'3.0')+' · Тест</title><meta name="sdel-release" content="'+profile+'">')
+   .replace('<h1>Сдельщик 2.0</h1>','<h1>Сдельщик '+(profile==='test-v31'?'3.1':'3.0')+'</h1>')
+   .replace('⚒ Сдельщик</h1>','⚒ Сдельщик '+(profile==='test-v31'?'3.1':'3.0')+' · Тест</h1>')
    .replaceAll('Вступить по коду</a>','Вступить по приглашению</a>');
    if(profile==='production-v3')return html
    .replace(/<title>([^<]*)<\/title>/,(_match,title)=>'<title>'+title.replace(' · Тест','').replace('Сдельщик 2.0','Сдельщик 3.0')+'</title><meta name="sdel-release" content="production-v3">')
@@ -28,5 +28,5 @@ export default defineConfig(({mode})=>{
    .replace('Сдельщик 3.0 · Тест</p>','Сдельщик 3.0</p>')
    .replaceAll('Вступить по коду</a>','Вступить по приглашению</a>');
    return profile==='production'?html.replace('<title>Сдельщик · Тест</title>','<title>Сдельщик</title>'):html;}}],
-  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html'),...(['test-v3','production-v3'].includes(profile)?{feedback:page('./feedback.html'),former:page('./former.html')}:{})}}}};
+  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html'),...(['test-v3','test-v31','production-v3'].includes(profile)?{feedback:page('./feedback.html'),former:page('./former.html')}:{})}}}};
 });
