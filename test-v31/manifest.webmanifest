@@ -1,0 +1,31 @@
+{
+  "id": "/test-v31/",
+  "name": "Сдельщик",
+  "short_name": "Сдельщик",
+  "lang": "ru",
+  "start_url": "/test-v31/",
+  "scope": "/test-v31/",
+  "display": "standalone",
+  "background_color": "#e7ede6",
+  "theme_color": "#244e39",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
