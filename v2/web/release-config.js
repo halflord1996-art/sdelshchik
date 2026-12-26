@@ -29,7 +29,7 @@ export function releaseConfig(env, href) {
  const key=(production?env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY)?.trim();
  const turnstileSiteKey=env.VITE_TURNSTILE_SITE_KEY?.trim()||null;
  const ref=projectRef(url);
- if(prototype && (url||key||turnstileSiteKey))throw Error('Автономный прототип не подключается к серверу.');
+ if(prototype && (url||key||turnstileSiteKey) && (ref!==KNOWN_TEST_PROJECT||!(url===`https://${KNOWN_TEST_PROJECT}.supabase.co`||url===`https://${KNOWN_TEST_PROJECT}.supabase.co/`)||!key||!validPublicKey(key,ref)))throw Error('3.1 разрешено подключение только к изолированному тестовому Supabase.');
  if(v3&&!production&&ref===KNOWN_PRODUCTION_PROJECT)throw Error('Тестовую версию 3.0 нельзя подключить к рабочей базе.');
  if(production){
   if(v3&&ref!==KNOWN_PRODUCTION_PROJECT)throw Error('Рабочая версия 3.0 требует именно рабочий проект Supabase.');

@@ -19,7 +19,8 @@ if(isAdmin){$('page-title').textContent='Отзывы о приложении';d
 async function setup(){
  let config;
  try{config=releaseConfig(__SDEL_RUNTIME_CONFIG__,location.href);}catch{return say('Обратная связь пока недоступна.');}
- if(config.v3)$('feedback-release').textContent=config.production?'Сдельщик 3.0':'Сдельщик 3.0 · Тест';
+ const appVersion=__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE==='test-v31'?'3.1':config.v3?'3.0':'2.0';
+ if(config.v3)$('feedback-release').textContent='Сдельщик '+appVersion+(config.production?'':' · Тест');
  if(!config.url||!config.key)return say('Обратная связь пока недоступна.');
  const client=createClient(config.url,config.key,{global:{fetch:authFetch(config.url,{deadlineMs:config.v3?30000:15000})},auth:{flowType:'pkce',autoRefreshToken:true,...config.authStorageKey&&{storageKey:config.authStorageKey}}});
  const session=async()=>{const r=await client.auth.getSession();if(r.error)throw Error('Не удалось проверить вход. Обнови страницу.');return r.data.session;};
@@ -68,7 +69,7 @@ async function setup(){
     if(device.error||!device.data.session)throw Error('Не удалось создать защищённый вход. Пройди проверку ещё раз или войди в аккаунт.');
     current=device.data.session;
    }
-   await send({userId:current.user.id,category,message,appVersion:config.v3?'3.0':'2.0',file,imageConsent});
+   await send({userId:current.user.id,category,message,appVersion,file,imageConsent});
    form.reset();$('feedback-image').onchange();
    say('Спасибо! Отзыв отправлен.');
   }catch(e){say(e.message);}

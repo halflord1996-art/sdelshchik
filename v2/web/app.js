@@ -18,7 +18,10 @@ try{
 }catch(e){configError=e.message;}
 const {production,v3,url,key,callback,namespace,authStorageKey,turnstileSiteKey,guestPrefix=''}=config??{};
 const scopeKey=prefix=>guestPrefix+prefix;
-$('crew-release-label').textContent=production?(v3?'Компания':'Бригада'):v3?'Тестовая версия 3.0 · Компания':'Тестовая версия · Бригада';
+const personalVaultRequired=__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE==='test-v31';
+const offlineV31=__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE==='test-v31';
+let actorExpiry=null, locallySignedOut=false;
+$('crew-release-label').textContent=production?(v3?'Компания':'Бригада'):v3?(offlineV31?'Тестовая версия 3.1 · Компания':'Тестовая версия 3.0 · Компания'):'Тестовая версия · Бригада';
 const query=new URLSearchParams(location.search);
 const personalInvite=v3?fragmentInvite(location.hash):null;
 const personalRecovery=v3&&!personalInvite?fragmentRecovery(location.hash):null;
@@ -90,12 +93,14 @@ let fetchedRates={},rateRequest=0,historyRequest=0,showLocalHistory=false;
 const guestKey=scopeKey('sdelshchik-v2-personal-v1');
 let guest=null,guestReadable=true,loginRequested=false,viewReady=false,lastActorId=null;
 function readGuest(){
+ if(personalVaultRequired)return null;
  try{const source=localStorage.getItem(guestKey);const p=source?JSON.parse(source):null;
  if(p&&(!Object.hasOwn(directions,p.direction)||typeof p.name!=='string'||!Array.isArray(p.entries)))throw Error();
  return p;
  }catch{guestReadable=false;return null;}
 }
 function saveGuest(next){
+ if(personalVaultRequired)throw Error('Личный журнал 3.1 открывается с локальным паролем на главной странице.');
  if(!guestReadable)throw Error('Не удалось прочитать личные данные. Ничего не перезаписано.');
  try{localStorage.setItem(guestKey,JSON.stringify(next));guest=next;}
  catch{throw Error('Телефон не сохранил запись. Ранее сохранённое не изменено.');}
@@ -306,13 +311,29 @@ async function render(client,session=undefined){
  const result=session===undefined?await client.auth.getSession():{data:{session}};if(g!==renderGeneration)return;
  if(result.error){msg('Не удалось проверить вход. Попробуй снова.');return;}
  const user=result.data.session?.user??null;
+ if(offlineV31){
+  // Do not infer identity or active membership from a persisted JWT alone.
+  // A cold offline entry shows the login/personal navigation, never company data.
+  if(locallySignedOut||(!user&&(actor||lastActorId))||(lastActorId&&lastActorId!==user?.id)){
+   dashboard?.leave();actor=null;actorExpiry=null;selectedCrew=null;crewRows=[];fetchedRates={};rateRequest++;historyRequest++;currentPanel='home';viewReady=false;
+  }
+  if(locallySignedOut){viewReady=true;paintAccess();msg('Выход на этом устройстве. Войди через интернет для доступа к компании.');return;}
+  if(navigator.onLine===false){
+   if(!actor||actor.id!==user?.id||!result.data.session?.expires_at||result.data.session.expires_at*1000<=Date.now()){
+    dashboard?.leave();actor=null;actorExpiry=null;crewRows=[];selectedCrew=null;viewReady=true;currentPanel='crew';paintAccess();msg('Нет интернета. Для открытия корпоративных данных нужен проверенный вход. Личные записи доступны в личном Сдельщике.');
+   }
+   return;
+  }
+  actorExpiry=result.data.session?.expires_at??null;
+ }
+
  if(!recovery&&hasRecoveryMarker(result.data.session)){recovery=true;recoveryVerified=true;recoveryIdentity=recoverySessionId(result.data.session);}
  if(recoveryVerified&&(!recoveryIdentity||recoveryIdentity!==recoverySessionId(result.data.session))){recoveryVerified=false;recoveryFailure=true;recoveryIdentity=null;clearRecoveryMarker();msg('Вход изменился или истёк. Запроси новую ссылку восстановления пароля.');}
  if(recovery){dashboard?.leave();viewReady=true;paintAccess();return;}
  const membership=id=>runWithSession(id,()=>client.from('crew_members').select('role,crews(id,name)').eq('user_id',id).eq('active',true));
  const deviceCrew=user?.is_anonymous?await membership(user.id):null;
  if(g!==renderGeneration)return;
- if(deviceCrew?.error){msg('Не удалось проверить бригаду. Попробуй обновить страницу.');return;}
+ if(deviceCrew?.error){if(offlineV31&&actor?.id!==user?.id){dashboard?.leave();actor=null;crewRows=[];selectedCrew=null;viewReady=true;currentPanel='crew';paintAccess();}msg('Не удалось проверить бригаду. Попробуй обновить страницу.');return;}
  actor=deviceCrew&&!deviceCrew.data?.length?null:user;hasAuthSession=!!user;viewReady=true;
  if(actor?.id&&actor.id!==lastActorId){dashboard?.leave();selectedCrew=null;crewRows=[];crewResult();fetchedRates={};showLocalHistory=false;currentPanel=returnToCrew||requested==='lead'||actor.is_anonymous&&currentPanel==='crew'?'crew':'home';if(requested==='lead'&&!actor.is_anonymous)crewMode='lead';activeDirection=null;lastChoice=null;cloudChoices=readCloudChoices(actor.id);loginRequested=false;returnToCrew=false;closeCatalog();}
  if(firstRoute&&!recovery){
@@ -337,7 +358,7 @@ async function render(client,session=undefined){
   runWithSession(actor.id,()=>client.from('profiles').select('name').eq('id',actor.id).maybeSingle()),
   deviceCrew??membership(actor.id)
  ]);if(g!==renderGeneration)return;
- if(profile.error||crew.error){msg('Не удалось загрузить профиль или бригады. Обнови страницу и повтори.');return;}
+ if(profile.error||crew.error){if(offlineV31&&currentPanel==='dashboard'){dashboard?.leave();crewRows=[];selectedCrew=null;panel('crew');}msg('Не удалось загрузить профиль или бригады. Обнови страницу и повтори.');return;}
  if(recordsRoutePending){viewReady=true;currentPanel='crew';paintAccess();}
  $('display-name').value=profile.data?.name??guest?.name??'';
  const rows=crew.data.filter(x=>x.crews);crewRows=rows;
@@ -368,7 +389,7 @@ function openDashboard(id,object=null,restoreAccess=false,records=false){
  if(!actor||!row)return;
  const openRecords=(records||recordsRoutePending)&&(!v3||row.role!=='lead');recordsRoutePending=false;
  selectedCrew=id;msg('');panel('dashboard');
- dashboard.enter({id,user:actor.id,name:row.crews.name,role:row.role,object,initialView:openRecords?'history':undefined,anonymous:actor.is_anonymous===true});
+ dashboard.enter({id,user:actor.id,name:row.crews.name,role:row.role,object,initialView:openRecords?'history':undefined,anonymous:actor.is_anonymous===true,...(offlineV31?{expiresAt:actorExpiry}:{})});
  if(restoreAccess&&v3&&row.role!=='lead')dashboard.showRecovery();
 }
 function form(id,run){$(id).onsubmit=async e=>{e.preventDefault();const controls=[...e.target.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);msg('');try{await run(e);}catch(e){msg(e.message);}finally{controls.forEach(b=>b.disabled=false);}};}
@@ -381,13 +402,14 @@ else{
  runWithSession=sessionRetry(client);
  const callRPC=async (name,args,owner)=>{
    if(actor?.id!==owner)throw Error('Срок входа истёк.');
+   if(offlineV31&&navigator.onLine===false)throw Error('Нет интернета. Действие не отправлено.');
    const result=await runWithSession(owner,()=>{const request=client.rpc(name,args);return name==='v3_dashboard_state'?request.abortSignal(AbortSignal.timeout(15000)):request;});
    if(actor?.id!==owner)throw Error('Срок входа истёк.');
    if(result.error)throw result.error;
    return result.data;
   };
  dashboard=setupCrewDashboard({
-  mount:$('dashboard-panel'),namespace,callback,v3,rpc:callRPC,
+  mount:$('dashboard-panel'),namespace,callback,v3,offlineV31,rpc:callRPC,
   // V3 reads must share a database snapshot: four separate requests could
   // otherwise straddle a concurrent edit and disagree on quantity and pay.
   snapshot:v3?(id,owner)=>callRPC('v3_dashboard_state',{p_crew:id},owner):undefined,
@@ -399,6 +421,20 @@ else{
  $('open-dashboard').onclick=()=>openDashboard($('my-crews').value);
  $('return-dashboard').onclick=()=>openDashboard(selectedCrew??crewRows[0]?.crews.id);
  $('manage-companies').onclick=()=>{if(!v3||!actor||actor.is_anonymous)return;crewMode='lead';crewResult();panel('crew',true);};
+ if(namespace?.startsWith('sdelshchik-test-v31:')){
+  window.addEventListener('sdel-settings-guest-name',event=>{
+   if(!isGuest()||currentPanel!=='profile')return;
+   const name=typeof event.detail?.name==='string'?event.detail.name.trim().slice(0,80):'';
+   if(!name)return;
+   try{saveGuest({...guest,name});$('local-identity').textContent=guest.name;event.detail.ok=true;}catch{}
+  });
+  window.addEventListener('sdel-settings-company-export',()=>{
+   if(!actor||currentPanel!=='profile')return;
+   const row=crewRows.find(r=>r.crews.id===selectedCrew)??(crewRows.length===1?crewRows[0]:null);
+   if(!row){panel('crew',true);msg('Выбери компанию перед экспортом.');return;}
+   openDashboard(row.crews.id);void dashboard.exportFromSettings();
+  });
+ }
  $('my-crews').onchange=()=>{selectedCrew=$('my-crews').value;};
  if(v3){
   for(const id of ['guest-start','profile-panel','local-profile']){
@@ -424,6 +460,12 @@ else{
   else if(requested==='join'&&query.get('access')==='recover')$('join-mode').value='recover';
  }
  accessMode();
+ if(personalVaultRequired){
+  $('guest-start').querySelector('h2').textContent='Личный журнал';
+  $('guest-start').querySelector('p').textContent='Личные записи и черновики защищены отдельным локальным паролем.';
+  $('guest-form').hidden=true;
+  const personalLink=document.createElement('a');personalLink.href='./index.html';personalLink.textContent='Открыть личный журнал';$('guest-form').after(personalLink);
+ }
  guest=readGuest();if(!guestReadable)msg('Не удалось прочитать локальные данные. Не очищай данные сайта.');
  $('guest-direction').append(...listDirections('',true).map(id=>new Option(directions[id].title,id)));
  cards(client);
@@ -489,8 +531,9 @@ else{
  });
  let authBoot=true;
  client.auth.onAuthStateChange((event,session)=>{
+  if(offlineV31&&session?.user?.id&&lastActorId&&session.user.id!==lastActorId){dashboard.leave();actor=null;crewRows=[];selectedCrew=null;viewReady=false;paintAccess();}
   if(event==='PASSWORD_RECOVERY'&&recoverySessionId(session)){recovery=true;recoveryToken=null;recoveryVerified=true;recoveryIdentity=recoverySessionId(session);recoveryFailure=false;saveRecoveryMarker(session);}
-  if(event==='SIGNED_OUT'){recordsRoutePending=requested==='records';hasAuthSession=false;processedShare=false;dashboard.leave();selectedCrew=null;crewRows=[];crewMode='join';crewResult();returnToCrew=false;lastChoice=null;cloudChoices=[];fetchedRates={};rateRequest++;historyRequest++;closeCatalog();$('go-crew').textContent=v3?'Вступить по приглашению':'Вступить по коду';recoveryFailure=recoveryVerified||recoveryFailure;recovery=!!recoveryToken||recoveryFailure;recoveryVerified=false;recoveryIdentity=null;clearRecoveryMarker();if(recoveryFailure)msg('Срок входа истёк. Запроси новую ссылку восстановления пароля.');loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
+  if(event==='SIGNED_OUT'){if(offlineV31){actor=null;actorExpiry=null;viewReady=false;paintAccess();}recordsRoutePending=requested==='records';hasAuthSession=false;processedShare=false;dashboard.leave();selectedCrew=null;crewRows=[];crewMode='join';crewResult();returnToCrew=false;lastChoice=null;cloudChoices=[];fetchedRates={};rateRequest++;historyRequest++;closeCatalog();$('go-crew').textContent=v3?'Вступить по приглашению':'Вступить по коду';recoveryFailure=recoveryVerified||recoveryFailure;recovery=!!recoveryToken||recoveryFailure;recoveryVerified=false;recoveryIdentity=null;clearRecoveryMarker();if(recoveryFailure)msg('Срок входа истёк. Запроси новую ссылку восстановления пароля.');loginRequested=false;currentPanel='home';activeDirection=null;recentRequest++;$('recent-work').replaceChildren();$('created-code').value='';show('code-label',false);}
   // Use the emitted session; defer database work outside the auth callback.
   if(!authBoot)setTimeout(()=>render(client,session).catch(()=>msg('Не удалось проверить вход.')),0);
  });
@@ -505,6 +548,7 @@ else{
   }else if(recoveryToken)msg('');
   await render(client);
  }).catch(()=>{authBoot=false;msg('Не удалось проверить вход. Проверь интернет и повтори.');});
+ if(offlineV31)window.addEventListener('online',()=>{if(!locallySignedOut)void render(client).catch(()=>msg('Не удалось подтвердить вход после восстановления связи.'));});
  $('recovery-restart').onclick=()=>clearRecoveryMarker();
  $('recovery-verify').onclick=async()=>{
   const b=$('recovery-verify');if(!recoveryToken||b.disabled)return;
@@ -587,6 +631,11 @@ else{
   if(r.error)error();clearCode();msg('Код отменён.');
  }catch(e){msg(e.message);}finally{b.disabled=false;}};
  $('copy-code').onclick=async ()=>{const input=$('created-code');try{await navigator.clipboard.writeText(input.value);msg('Код скопирован.');}catch{input.focus();input.select();input.setSelectionRange(0,input.value.length);msg('Код выделен. Скопируй его вручную.');}};
- $('leave-leader').onclick=async ()=>{const r=await client.auth.signOut({scope:'local'});if(r.error){crewResult('Не удалось выйти. Попробуй ещё раз.');return;}location.assign(new URL('team.html?open=join',callback).href);};
- $('signout').onclick=async ()=>{const r=await client.auth.signOut();msg(r.error?'Не удалось выйти. Попробуй ещё раз.':'');};
+ async function closeForLocalLogout(){if(!offlineV31)return true;locallySignedOut=true;++renderGeneration;const pending=dashboard.leave();actor=null;actorExpiry=null;crewRows=[];selectedCrew=null;currentPanel='home';viewReady=false;paintAccess();const saved=await pending;if(!saved)msg('Последняя правка локального черновика не записалась; предыдущая сохранённая копия осталась. Выход продолжается.');return saved;}
+ // Offline logout must not leave the previous account's company on screen.
+ // Remove only this isolated test profile's auth token when local signout
+ // transport fails; never touch production or another profile's auth data.
+ function finishLocalLogout(){if(!offlineV31)return;if(authStorageKey)try{localStorage.removeItem(authStorageKey);}catch{}location.replace(new URL(navigator.onLine===false?'team.html':'team.html?open=lead',callback).href);}
+ $('leave-leader').onclick=async ()=>{await closeForLocalLogout();const r=await client.auth.signOut({scope:'local'});if(offlineV31&&r.error){finishLocalLogout();return;}if(r.error){crewResult('Не удалось выйти. Попробуй ещё раз.');return;}location.assign(new URL('team.html?open=join',callback).href);};
+ $('signout').onclick=async ()=>{await closeForLocalLogout();const r=await client.auth.signOut();if(offlineV31){finishLocalLogout();return;}msg(r.error?'Не удалось выйти. Попробуй ещё раз.':'');};
 }

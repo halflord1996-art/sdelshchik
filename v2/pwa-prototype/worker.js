@@ -24,6 +24,9 @@ self.addEventListener('install', event => {
     }
   })());
 });
+self.addEventListener('message', event => {
+  if (enabled && event.data?.type === 'SDEL_ACTIVATE_UPDATE' && event.source?.url?.startsWith(scope.href)) event.waitUntil(self.skipWaiting());
+});
 self.addEventListener('activate', event => {
   if (!enabled) return;
   event.waitUntil((async () => {

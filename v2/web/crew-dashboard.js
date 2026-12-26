@@ -3,6 +3,8 @@ import {directions} from './directions.js';
 import {defaultRate,parseRate,priceText,publicKind} from './ledger.js';
 import {v3LeaderView,v3ObjectControls} from './v3-leader.js';
 import {actorLabel,objectLabel,objectMatches} from './company-labels.js';
+import {companyStatisticsRows,mountStatistics,newStatisticsFilter} from './statistics.js';
+import {makeOfflineVault} from './offline-draft.js';
 
 const h=(tag,attrs={},...children)=>{
  const el=document.createElement(tag);
@@ -90,20 +92,59 @@ function errorText(e){
  if(/^[А-Яа-яЁё]/.test(s))return s;
  return 'Не удалось выполнить действие. Проверь данные и подключение.';
 }
-export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,callback,v3=false,pollMs=10000}){
+export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,callback,v3=false,offlineV31=false,pollMs=10000}){
  let ctx=null,state=null,company=null,finance=null,notifications=null,view='home',activeObject=null,editor=null,refreshId=0,foregroundRefreshes=0,draft=null,linkedObject=null,historyDay=null;
  const nav=h('nav',{class:'crew-bottom', 'aria-label':'Разделы бригады'});
  const content=h('div',{class:'crew-content'}), message=h('p',{class:'crew-notice',role:'status','aria-live':'polite'});
  const head=h('div',{class:'crew-head'}),syncStatus=h('p',{class:'crew-muted','data-testid':'crew-sync-status'});
  let quietRefreshes=0,pendingActions=0,lastSync=null,loading=false,syncProblem='',dirty=false,exporting=false;
  const objectFilters=new Map();
+ const statisticsEnabled=()=>document.querySelector?.('meta[name="sdel-release"]')?.content==='test-v31';
+ let statisticsFilter=newStatisticsFilter();
+ let vault=null,vaultDialog=null,vaultPending=0,vaultProblem='',needsOnlineCheck=false,verifiedContext=false;
+ function retireVault(){const prior=vault;vault=null;vaultDialog?.close();vaultDialog=null;vaultPending=0;vaultProblem='';return prior?prior.flush().then(()=>true,()=>false).finally(()=>prior.lock()):Promise.resolve(true);}
+ function lockCompanyData(){retireVault();verifiedContext=false;state=null;company=null;finance=null;notifications=null;editor=null;draft=null;lastSync=null;}
+ const offline=()=>offlineV31&&navigator.onLine===false;
+ const expired=()=>offlineV31&&(!ctx?.expiresAt||Date.now()>=ctx.expiresAt*1000);
+ function localRead(type){return offlineV31?vault?.read(type)??null:read(storage(type));}
+ async function localWrite(type,value){
+  if(!offlineV31)return write(storage(type),value);
+  if(!vault?.unlocked)return false;
+  const active=vault;vaultPending++;vaultProblem='';paintSync();
+  try{await active.save(type,value);return true;}catch(error){if(active===vault){vaultProblem=error.message;say(vaultProblem);}return false;}
+  finally{if(active===vault){vaultPending--;paintSync();}}
+ }
+ async function ensureVault(){
+  if(!offlineV31)return true;
+  if(!ctx||!state||!verifiedContext||expired()){say('Сначала подтвердить вход и доступ к компании через интернет.');return false;}
+  if(vault?.unlocked)return true;
+  if(vaultDialog)return false;
+  const here=ctx,active=makeOfflineVault({namespace,user:here.user,crew:here.id,storage:localStorage});
+  const existed=active.exists();
+  return new Promise(resolve=>{
+   const field=h('input',{type:'password',required:true,minlength:12,maxlength:256,autocomplete:existed?'current-password':'new-password','aria-label':'Пароль локальных черновиков'});
+   const status=p('','crew-muted');status.setAttribute('role','status');
+   const second=existed?null:h('input',{type:'password',required:true,minlength:12,maxlength:256,autocomplete:'new-password','aria-label':'Повтори пароль локальных черновиков'});
+   const go=h('button',{class:'primary crew-wide'},existed?'Открыть черновики':'Создать защищённое хранилище');
+   const form=h('form',{},caption(existed?'Открыть локальные черновики':'Защити локальные черновики'),p('Отдельный пароль (не пароль аккаунта) — от 12 символов. Он не отправляется на сервер и не сохраняется. Без него восстановить локальный черновик нельзя. Для отправки понадобится интернет.'),label('Пароль черновиков',field),second?label('Повтори пароль',second):null,status,go,button('Отмена',()=>vaultDialog?.close(),'quiet'));
+   const dialog=h('dialog',{'aria-label':'Локальные черновики'},form);let completed=false;vaultDialog=dialog;document.body.append(dialog);
+   dialog.addEventListener('close',()=>{if(vaultDialog===dialog)vaultDialog=null;field.value='';if(second)second.value='';dialog.remove();if(!completed)active.lock();resolve(completed);},{once:true});
+   form.onsubmit=async ev=>{ev.preventDefault();if(go.disabled)return;if(second&&field.value!==second.value){status.textContent='Пароли не совпадают.';return;}go.disabled=true;status.textContent='Проверяю локальную защиту…';
+    const password=field.value;field.value='';if(second)second.value='';
+    try{await active.unlock(password);if(vaultDialog!==dialog||!ctx||ctx.id!==here.id||ctx.user!==here.user||!verifiedContext||expired()){active.lock();dialog.close();return;}vault=active;draft=active.read('draft');completed=true;dialog.close();}
+    catch(e){status.textContent=e.message;go.disabled=false;field.focus();}
+   };dialog.showModal();field.focus();
+  });
+ }
+
  // Do not replace a half-filled form while another worker updates the company.
  // Read-only views, including financial cards and object progress, still repaint.
- const markDirty=event=>{const t=event.target;if(view==='history')return;if(t?.matches('input:not([readonly]),select,textarea:not([readonly])')&&t.closest('form,.crew-card'))dirty=true;};
+ const markDirty=event=>{const t=event.target;if(view==='history'||view==='statistics')return;if(t?.matches('input:not([readonly]),select,textarea:not([readonly])')&&t.closest('form,.crew-card'))dirty=true;};
  content.addEventListener('input',markDirty);content.addEventListener('change',markDirty);
  function paintSync(){
+  if(offlineV31&&editor?.mode==='create'&&!editor.sending){const save=content.querySelector('[data-testid=crew-save-report]');if(save&&!save.disabled)save.textContent=offline()?'Сохранить локальный черновик':'Сохранить работы';}
   const time=lastSync?new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'medium'}).format(lastSync):'ещё нет';
-  syncStatus.textContent='Последняя успешная синхронизация: '+time+(syncProblem?' · '+syncProblem:loading?' · Получаю данные…':'');
+  syncStatus.textContent='Последняя успешная синхронизация: '+time+(syncProblem?' · '+syncProblem:loading?' · Получаю данные…':'')+(offlineV31?(offline()?' · Нет интернета. Серверные операции недоступны.':'')+(vaultProblem?' · '+vaultProblem:vaultPending?' · Шифрую и сохраняю черновик: не закрывай страницу.':draft?' · Локальный черновик (не начисление).':''):'');
  }
  const protectView=()=>dirty||view==='editor'||!!content.querySelector('.v3-recovery-secret textarea,.v3-access-setup button:disabled')||!!(content.contains(document.activeElement)&&document.activeElement?.matches('form input:not([readonly]), form textarea:not([readonly]), form select'));
  mount.append(head,message,syncStatus,content,nav);
@@ -141,7 +182,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  };
  function refreshChrome(){
   const bell=button('🔔'+(unread()?' '+unread():''),()=>switchView('notifications'),'crew-bell',{'aria-label':'Уведомления'+(unread()?': '+unread():'')});
-  head.replaceChildren(h('div',{},h('strong',{},ctx?.name??'Бригада'),p(isLead()?'Руководитель':'Мастер')),bell,button('Профиль',back,'quiet'));
+  head.replaceChildren(h('div',{},h('strong',{},ctx?.name??'Бригада'),p(isLead()?'Руководитель':'Мастер')),bell,button(namespace?.startsWith('sdelshchik-test-v31:')?'⚙ Настройки':'Профиль',back,'quiet',namespace?.startsWith('sdelshchik-test-v31:')?{'aria-label':'Настройки'}:{}));
   const sections=v3?(isLead()?[[ 'leader-home','Главная'],['objects','Объекты'],['crew','Мастера'],['catalog','Прайс'],['finance','Финансы']]:[['home','Главная'],['objects','Объекты'],['history','История'],['catalog','Прайс'],['finance','Финансы']]):[['home','Главная'],['objects','Объекты'],['history','История'],['crew','Бригада']];
   nav.className='crew-bottom'+(v3?' crew-bottom-v3':'');
   nav.replaceChildren(...sections.map(([key,title])=>button(title,()=>switchView(key),'',{'aria-current':(view===key||(key==='objects'&&view==='object'))?'page':'false'})));
@@ -149,7 +190,10 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  async function refresh({quiet=false}={}){
   // Foreground reads invalidate an older background request. Only one poll is
   // in flight per dashboard; edits and exports take priority over polling.
-  if(!ctx||(quiet&&(foregroundRefreshes>0||quietRefreshes>0||pendingActions>0||exporting)))return false;
+  if(!ctx)return false;
+  if(offlineV31&&expired()&&offline()){lockCompanyData();syncProblem='Вход истёк. Подтверди его через интернет. Защищённые черновики не удалены.';paint();return false;}
+  if(quiet&&(foregroundRefreshes>0||quietRefreshes>0||pendingActions>0||exporting))return false;
+  if(offline()){loading=false;needsOnlineCheck=true;syncProblem='Нет интернета. '+(state?'Данные ранее подтверждены сервером, но могли измениться.':'Для доступа к корпоративным данным нужен подтверждённый вход.');if(!state)paint();else paintSync();return false;}
   if(quiet)quietRefreshes++;else foregroundRefreshes++;
   const ticket=++refreshId,id=ctx.id,user=ctx.user;
   if(!state){loading=true;syncProblem='';paintSync();}
@@ -163,13 +207,14 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    }else if(v3)[next,nextCompany,nextFinance,nextNotifications]=await Promise.all([rpc('crew_app_state',args,user),rpc('v3_company_state',args,user),rpc('v3_finance_state',args,user),rpc('v3_notifications',args,user)]);
    else next=await rpc('crew_app_state',args,user);
    if(ticket!==refreshId||!ctx||ctx.id!==id||ctx.user!==user)return false;
-   if(!next||next.my_user_id!==user)throw Error('Не удалось подтвердить данные текущего аккаунта.');
+   if(!next||next.my_user_id!==user)throw Error('Доступ: не удалось подтвердить данные текущего аккаунта.');
+   verifiedContext=true;
    const changed=JSON.stringify([state,company,finance,notifications])!==JSON.stringify([next,nextCompany??null,nextFinance??null,nextNotifications??null]);
    if(quiet&&state&&changed&&protectView()){
     loading=false;syncProblem='На сервере есть изменения. Заверши ввод или открой другой раздел для обновления.';paintSync();return false;
    }
    state=next;company=nextCompany??null;finance=nextFinance??null;notifications=nextNotifications??null;
-   lastSync=new Date();loading=false;syncProblem='';
+   lastSync=new Date();loading=false;syncProblem='';needsOnlineCheck=false;
    if(next?.my_role&&ctx.role!==next.my_role)ctx={...ctx,role:next.my_role};
    if(linkedObject){const linked=pickObject(linkedObject);const id=mergedTarget(linkedObject)??linked?.merged_into??linked?.id;if(id&&pickObject(id)){view='object';activeObject=id;}else say('Этот объект недоступен для текущего аккаунта.');linkedObject=null;}
    if(view!=='editor'&&(!quiet||changed))paint();else if(changed)refreshChrome();
@@ -177,10 +222,10 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   }catch(e){
    if(ticket===refreshId&&ctx?.id===id&&ctx.user===user){
     loading=false;
-    syncProblem=errorText(e)+' Отображаются ранее загруженные данные; актуальность не подтверждена.';
+    syncProblem=errorText(e)+' Отображаются ранее загруженные данные; актуальность не подтверждена.';if(offlineV31)needsOnlineCheck=true;
     // A permission loss is distinct from a temporary network interruption.
     // Never leave another person's or revoked company's data on screen.
-    if(['42501','PGRST301','PGRST303'].includes(e?.code)||/permission|denied|not allowed|forbidden|member|доступ|срок входа/i.test(String(e?.message||''))){state=null;company=null;finance=null;notifications=null;lastSync=null;syncProblem='Доступ к данным не подтверждён. Войди заново или обратись к руководителю.';paint();}
+    if(offlineV31&&expired()||['42501','PGRST301','PGRST303'].includes(e?.code)||/permission|denied|not allowed|forbidden|member|доступ|срок входа/i.test(String(e?.message||''))){if(offlineV31)lockCompanyData();else{state=null;company=null;finance=null;notifications=null;lastSync=null;}syncProblem='Доступ к данным не подтверждён. Войди заново или обратись к руководителю.';paint();}
     else if(!state)paint();
     if(!quiet)say(errorText(e));
     paintSync();
@@ -192,20 +237,21 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   const first=!ctx||ctx.id!==next.id||ctx.user!==next.user;
   ctx=next;
   if(!first){if(next.initialView)switchView(next.initialView);else refresh({quiet:true});return;}
-  if(first){++refreshId;state=null;company=null;finance=null;notifications=null;linkedObject=next.object??null;view=next.initialView??(v3&&next.role==='lead'?'leader-home':'home');activeObject=null;editor=null;historyDay=null;objectFilters.clear();lastSync=null;loading=true;syncProblem='';dirty=false;draft=read(storage('draft'));say();}
+  if(first){statisticsFilter=newStatisticsFilter();++refreshId;if(offlineV31){retireVault();verifiedContext=false;needsOnlineCheck=false;}state=null;company=null;finance=null;notifications=null;linkedObject=next.object??null;view=next.initialView??(v3&&next.role==='lead'?'leader-home':'home');activeObject=null;editor=null;historyDay=null;objectFilters.clear();lastSync=null;loading=true;syncProblem='';dirty=false;draft=offlineV31?null:read(storage('draft'));say();}
   paint();void refresh();
  }
- function leave(){++refreshId;ctx=null;state=null;company=null;finance=null;notifications=null;draft=null;editor=null;linkedObject=null;lastSync=null;loading=false;syncProblem='';dirty=false;objectFilters.clear();say();syncStatus.textContent='';head.replaceChildren();content.replaceChildren();nav.replaceChildren();}
+ function leave(){statisticsFilter=newStatisticsFilter();++refreshId;let pending=Promise.resolve(true);if(offlineV31){pending=retireVault();verifiedContext=false;needsOnlineCheck=false;}ctx=null;state=null;company=null;finance=null;notifications=null;draft=null;editor=null;linkedObject=null;lastSync=null;loading=false;syncProblem='';dirty=false;objectFilters.clear();say();syncStatus.textContent='';head.replaceChildren();content.replaceChildren();nav.replaceChildren();return pending;}
  function paint(){
   dirty=false;refreshChrome();paintSync();
   if(!state){content.replaceChildren(h('section',{},caption(view==='history'?'Корпоративный журнал':'Бригада'),p(loading?'Загружаю данные компании…':'Данные компании не загружены. Обнови данные, чтобы продолжить.'),loading?null:button('Обновить',()=>refresh())));return;}
   if(v3&&company?.enabled===false){content.replaceChildren(companyActivationView());return;}
   const admin=()=>v3LeaderView({view,ctx,state,company,finance,notifications,h,p,caption,button,label,action,act,rpc,refresh,say,switchView,reportCard,amountText,dayText,manage,exportCompany:()=>exportHistory(true)});
-  const routes={home:homeView,'leader-home':isLead()?admin:homeView,objects:objectsView,object:objectView,history:historyView,crew:v3&&isLead()?admin:crewView,catalog:v3&&isLead()?admin:masterCatalogView,finance:admin,notifications:notificationView,editor:editorView,report:reportView};
+  const routes={home:homeView,'leader-home':isLead()?admin:homeView,objects:objectsView,object:objectView,history:historyView,crew:v3&&isLead()?admin:crewView,catalog:v3&&isLead()?admin:masterCatalogView,finance:admin,statistics:statisticsView,notifications:notificationView,editor:editorView,report:reportView};
   content.replaceChildren(routes[view]());
  }
  const act=(el,fn,success)=>async event=>{
   event?.preventDefault();if(!ctx||el.disabled)return;
+  if(offline()){say('Нет интернета. Действие не отправлено. Локальный черновик не является начислением.');return;}
   const here=ctx;
   el.disabled=true;pendingActions++;say();
   try{await fn();if(ctx?.id!==here.id||ctx?.user!==here.user)return;const synced=await refresh();if(ctx?.id===here.id&&ctx?.user===here.user&&success)say(success+(synced?'':' Не удалось обновить экран; повтори обновление, а не сохранение.'));}
@@ -227,6 +273,11 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    isLead()?h('div',{},p('После включения новые работы в этой компании можно вносить только через 3.0.'),activate):p('Попроси руководителя включить общий учёт 3.0. До этого новые работы в компании не принимаются.'),
    button('Обновить',()=>refresh(),'quiet'));
  }
+ function statisticsView(){
+  if(!statisticsEnabled()||isLead())return homeView();
+  const key=storage('statistics-goal');
+  return mountStatistics({scope:'company',scale:100,rows:companyStatisticsRows(finance,myId(),id=>pickObject(id)?objectTitle(pickObject(id)):null),goal:(offlineV31?vault?.read('statistics-goal'):read(key))??0,setGoal:async value=>offlineV31?(await ensureVault()&&await localWrite('statistics-goal',value)):write(key,value),filter:statisticsFilter,back:()=>switchView('home'),unavailable:!finance});
+ }
  function homeView(){
   const reports=actorReports(),s=earnSummary(v3?reports.filter(r=>ownAccrual(r.id)).map(r=>({...r,my_amount_kopecks:ownAccrual(r.id).amount_kopecks,my_unknown_count:ownAccrual(r.id).unknown_count})):reports,localDay());
   const own=asArray(finance?.members).find(m=>m.user_id===myId());
@@ -237,6 +288,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    v3?p('Расчёт по прайсу компании. Вкладка «Финансы» показывает отдельно согласованные начисления и выплаты. Личные записи вне компании не входят.'):null,
    button(draft?'Продолжить черновик':'Добавить работы',()=>startEditor('create'),'primary crew-wide'),
    h('div',{class:'crew-shortcuts'},button('Объекты',()=>switchView('objects')),button('Бригада',()=>switchView('crew'))),
+   v3&&statisticsEnabled()&&!isLead()?button('Моя статистика',()=>switchView('statistics')):null,
    canRecover()&&company?.enabled&&!company?.has_recovery?h('div',{class:'crew-card v3-access-setup'},
     h('strong',{},'Сохрани доступ на другой телефон'),p('Вход уже настроен. Создай личную ссылку, чтобы не потерять историю при смене телефона.'),
     button('Настроить восстановление',()=>showRecovery(),'primary')):null,
@@ -311,7 +363,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  }
  // The same pending request is used by the object list and the work
  // editor; a reload or a lost response must retry the exact original payload.
- const pendingObject=()=>ctx&&read(storage('object-create-pending'));
+ const pendingObject=()=>ctx&&localRead('object-create-pending');
  function normalizeInitialPlans(rows){
   const used=new Set();
   return rows.map(row=>{
@@ -322,20 +374,20 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   });
  }
  async function createObjectOnce(name,plans){
-  const here=ctx,key=storage('object-create-pending'),prior=read(key),payload={name,plans};
+  const here=ctx;if(offline())throw Error('Создание объекта доступно только с интернетом.');if(offlineV31&&!await ensureVault())throw Error('Создание объекта отменено: черновик не защищён.');if(ctx?.id!==here.id||ctx?.user!==here.user)throw Error('Доступ изменился.');const prior=localRead('object-create-pending'),payload={name,plans};
   if(prior&&JSON.stringify({name:prior.name,plans:prior.plans})!==JSON.stringify(payload))throw Error('Сначала повтори незавершённое создание объекта. Открой раздел «Объекты».');
   const request=prior??{...payload,key:crypto.randomUUID()};
-  if(!write(key,request))throw Error('Не удалось сохранить черновик объекта на устройстве. Проверь доступ к хранилищу и повтори.');
-  const clear=()=>{if(read(key)?.key===request.key)write(key,null);};
+  if(!await localWrite('object-create-pending',request))throw Error('Не удалось сохранить черновик объекта на устройстве. Проверь доступ к хранилищу и повтори.');
+  const clear=async()=>{if(ctx?.id===here.id&&ctx?.user===here.user&&localRead('object-create-pending')?.key===request.key)await localWrite('object-create-pending',null);};
   try{
    const result=await rpc('v3_create_object_with_plan',{p_crew:here.id,p_name:name,p_plans:plans,p_key:request.key},here.user);
    const id=typeof result==='string'?result:result?.id;
    if(!id)throw Error('Ответ сервера на создание объекта не подтверждён.');
-   clear();return id;
+   await clear();return id;
   }catch(err){
    // A definite validation/access failure rolls back the SQL request. An
    // uncertain transport failure or request conflict preserves it for retry.
-   if(['22023','42501','22P02','PGRST202','42883'].includes(err?.code)){clear();throw err;}
+   if(['22023','42501','22P02','PGRST202','42883'].includes(err?.code)){await clear();throw err;}
    throw Error('Ответ сервера не подтверждён. Повтори создание объекта: дубль не появится.');
   }
  }
@@ -621,7 +673,9 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   const past=actorReports().slice(0,20).flatMap(r=>asArray(r.items).map(i=>publicKind(i.kind)));
   return [...new Set([...past,...directions.doors.kinds.map(publicKind)])].slice(0,6);
  }
- function startEditor(mode,id=null,object=null,day=null){
+ async function startEditor(mode,id=null,object=null,day=null){
+  const here=ctx;if(offlineV31&&mode==='create'){if(!await ensureVault()||ctx?.id!==here?.id||ctx?.user!==here?.user)return;}
+  if(offline()&&mode!=='create'){say('Редактирование подтверждённых записей доступно только с интернетом.');return;}
   if(v3&&company?.enabled===false){say('Сначала руководитель должен включить общий учёт 3.0.');return;}
   const report=id?pickReport(id):null;
   let draftOnAnotherObject=false;
@@ -630,7 +684,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
     say('Сначала заверши черновик во вкладке «Главная» → «Добавить работы». Его дата и содержимое не изменились.');
     return;
    }
-   const remembered=read(storage('last-object'));
+   const remembered=localRead('last-object');
    const fallback=asArray(state.objects).find(o=>!o.archived_at)?.id;
    draftOnAnotherObject=!!(object&&draft?.object&&object!==draft.object);
    let obj=draft?.object??object??remembered??fallback;
@@ -645,12 +699,13 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    editor={mode,id,version:report.version,object:report.object_id,day:report.work_date,note:mode==='proposal'?'':report.note??'',people:[],companyRates:!!(v3&&(report.company||companyAccrual(report.id))),
     items:asArray(report.items).map(i=>({kind:i.kind,quantity:i.quantity,unit:i.unit,rate:i.rate_kopecks==null?'':String(i.rate_kopecks/100)})),key:crypto.randomUUID()};
   }else return;
+  if(offlineV31&&mode==='create')void persistDraft();
   view='editor';say(draftOnAnotherObject?'Открыт черновик с другого объекта. Проверь объект перед отправкой.':'');paint();window.scrollTo(0,0);focus();
  }
  function persistDraft(){
-  if(!ctx||editor?.mode!=='create')return;
+  if(!ctx||editor?.mode!=='create')return Promise.resolve(true);
   draft=JSON.parse(JSON.stringify(editor));
-  write(storage('draft'),draft);
+  return localWrite('draft',draft);
  }
  function normalize(e){
   if(e.items.length<1||e.items.length>50)throw Error('Добавь от одной до 50 работ.');
@@ -692,7 +747,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   }else form.append(p(objectTitle(pickObject(e.object))));
   if(!proposal)form.append(label('Дата работ',date));
   const list=h('div',{class:'crew-edit-items'}),estimate=p('','crew-tally');
-  const rates=()=>read(storage('rates'))??{};
+  const rates=()=>localRead('rates')??{};
   const rateForRow=i=>companyMode?(create?captureQuote(i,catalogRate,{legacyRetry:!!e.sending&&!Object.hasOwn(i,'quoteRate')}):asArray(pickReport(e.id)?.items).find(x=>x.kind===i.kind.trim()&&x.unit===i.unit.trim())?.rate_kopecks??null):parseRate(i.rate);
   const shownRate=i=>{const value=rateForRow(i);return value==null||Number.isNaN(Number(value))?'':String(Number(value)/100);};
   function updateEstimate(){
@@ -704,7 +759,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
     else if(qty>0&&qty<=100000)all+=Math.round(amount*qty);
    }
    const count=create?1+e.people.length:asArray(pickReport(e.id)?.participants).length||1;
-   estimate.textContent=(companyMode?'Предварительная доля: ':'Моя доля: ')+amountText(companyMode&&create?quotedShare(e.items,myId(),e.people).share:Math.floor(all/count))+(unknown?' · Без цены: '+unknown:'')+(count>1?' · Делится поровну':'');
+   estimate.textContent=(companyMode?(offlineV31?'Оценка черновика (не начисление): ':'Предварительная доля: '):'Моя доля: ')+amountText(companyMode&&create?quotedShare(e.items,myId(),e.people).share:Math.floor(all/count))+(unknown?' · Без цены: '+unknown:'')+(count>1?' · Делится поровну':'');
   }
   function drawItems(){
    list.replaceChildren(...e.items.map((row,index)=>{
@@ -781,7 +836,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
     },'quiet'))));
   }
   if(create){
-   const recentPeople=new Set(asArray(read(storage('people'))));
+   const recentPeople=new Set(asArray(localRead('people')));
    const eligible=asArray(state.members).filter(m=>m.id!==myId()&&(!v3||m.role!=='lead')).sort((a,b)=>Number(recentPeople.has(b.id))-Number(recentPeople.has(a.id)));
    const recent=eligible.filter(m=>recentPeople.has(m.id)).slice(0,3),boxes=[];
    const people=eligible.map(m=>{
@@ -825,8 +880,9 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
     },'primary'),
     button('Вернуться к редактированию',()=>{delete e.priceChange;persistDraft();paint();say('Запись не сохранена. Можно изменить черновик.');},'quiet'));
   }
-  form.onsubmit=act(save,async()=>{
+  const submitOnline=act(save,async()=>{
    const requestCtx=ctx;
+   if(offlineV31&&needsOnlineCheck){if(!await refresh()||ctx?.id!==requestCtx.id||ctx?.user!==requestCtx.user||!verifiedContext)throw Error('Не удалось подтвердить актуальный доступ и данные. Черновик не отправлен.');}
    if(e.priceChange)throw Error('Сначала прими новые расценки или вернись к редактированию.');
    if(create&&v3&&!e.sending)for(const row of e.items)rateForRow(row);
    const items=normalize(e);
@@ -834,7 +890,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    if(!proposal&&(!e.day||e.day>localDay()))throw Error('Укажи дату работ не позже сегодняшнего дня.');
    let reportId=e.id;
    if(create){
-    e.sending=true;persistDraft();lockForm(true,false);
+    e.sending=true;if(!await persistDraft()){e.sending=false;throw Error('Не удалось записать черновик. Отправка отменена.');}if(ctx?.id!==requestCtx.id||ctx?.user!==requestCtx.user||editor!==e)return;lockForm(true,false);
     try{
      reportId=await rpc(v3?'v3_save_report':'crew_save_report',{p_crew:ctx.id,p_object:e.object,p_day:e.day,p_items:items,p_participants:e.people,p_note:e.note.trim(),p_key:e.key},ctx.user);
     }catch(err){
@@ -849,7 +905,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
     if(ctx?.id!==requestCtx.id||ctx?.user!==requestCtx.user)return;
     const remembered=rates();
     if(!v3)for(const i of items)if(i.rate_kopecks!=null)remembered[keyFor(i.kind,i.unit)]=i.rate_kopecks;
-    write(storage('rates'),remembered);write(storage('people'),e.people);write(storage('last-object'),e.object);write(storage('draft'),null);draft=null;
+    if(offlineV31){const savedVault=vault;await localWrite('rates',remembered);if(savedVault!==vault)return;await localWrite('people',e.people);if(savedVault!==vault)return;await localWrite('last-object',e.object);if(savedVault!==vault)return;if(!await localWrite('draft',null))throw Error('Сервер подтвердил сохранение, но черновик не очищен. Не создавай повторную запись; повтор отправит прежний ключ.');}else{write(storage('rates'),remembered);write(storage('people'),e.people);write(storage('last-object'),e.object);write(storage('draft'),null);}draft=null;
    }else if(proposal){
     await rpc('crew_propose_report',{p_report:e.id,p_version:e.version,p_items:items,p_note:e.note.trim(),p_key:e.key},ctx.user);
    }else await rpc('crew_update_report',{p_report:e.id,p_version:e.version,p_items:items,p_note:e.note.trim(),p_day:e.day},ctx.user);
@@ -858,17 +914,22 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    else{view=reportId?'report':'history';activeObject=reportId??null;}
    editor=null;
   },proposal?'Предложение отправлено.':create?'Работы сохранены.':'Изменения сохранены.');
+  form.onsubmit=async ev=>{
+   if(offline()&&create){ev.preventDefault();if(e.sending){say('Отправка ожидает интернет. Повторится только по твоему нажатию.');return;}if(await persistDraft())say('Черновик сохранён на устройстве. Серверное начисление не создано.');return;}
+   return submitOnline(ev);
+  };
+  if(offline()&&create&&!e.sending)save.textContent='Сохранить локальный черновик';
   return h('section',{},caption(proposal?'Предложить исправление':create?'Добавить работы':'Редактировать запись'),quoteReview,form,
    button(create?'Назад, сохранить черновик':'Отмена',()=>switchView(create?(e.fromHistory?'history':v3&&isLead()?'leader-home':'home'):'report',e.id),'quiet'),
-   create&&draft&&(!e.sending||e.conflicted)?button('Очистить черновик',()=>{
+   create&&draft&&(!e.sending||e.conflicted)?button('Очистить черновик',async()=>{
     if(!window.confirm(e.conflicted?'Проверил историю и убедился, что черновик не нужен? Уже сохранённая запись останется без изменений.':'Очистить черновик? Уже сохранённые работы не изменятся.'))return;
-    draft=null;write(storage('draft'),null);editor=null;switchView(v3&&isLead()?'leader-home':'home');
+    if(!await localWrite('draft',null)){say('Не удалось очистить черновик.');return;}draft=null;editor=null;switchView(v3&&isLead()?'leader-home':'home');
    },'quiet'):null);
  }
- const onFocus=()=>{if(ctx&&mount.closest('[hidden]')===null&&document.visibilityState!=='hidden')void refresh({quiet:true});};
- const onOffline=()=>{if(ctx){syncProblem='Нет интернета. Отображаются ранее загруженные данные.';paintSync();}};
+ const onFocus=()=>{if(ctx&&mount.closest('[hidden]')===null&&document.visibilityState!=='hidden'){paintSync();void refresh({quiet:true});}};
+ const onOffline=()=>{if(ctx){if(offlineV31)needsOnlineCheck=true;syncProblem='Нет интернета. Отображаются ранее загруженные данные.';if(expired()){lockCompanyData();paint();}else paintSync();}};
  window.addEventListener('focus',onFocus);window.addEventListener('online',onFocus);window.addEventListener('offline',onOffline);document.addEventListener('visibilitychange',onFocus);
  const timer=setInterval(onFocus,pollMs);
- return {enter,leave,showRecovery,disconnected:()=>{clearInterval(timer);window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus);window.removeEventListener('offline',onOffline);document.removeEventListener('visibilitychange',onFocus);}};
+ return {enter,leave,showRecovery,exportFromSettings:()=>exportHistory(isLead()),disconnected:()=>{clearInterval(timer);window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus);window.removeEventListener('offline',onOffline);document.removeEventListener('visibilitychange',onFocus);}};
 
 }

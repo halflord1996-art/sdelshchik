@@ -3,3 +3,7 @@
 .pwa-panel p,.pwa-status{font-size:.86rem;line-height:1.4;margin:.35rem 0 .65rem}
 .pwa-panel button{margin:.15rem .35rem .15rem 0}
 .pwa-panel[hidden],.pwa-panel button[hidden]{display:none!important}
+
+.pwa-update{margin:.25rem 0 .7rem;width:100%;font-size:.875rem}.pwa-update[hidden]{display:none!important}
+
+.pwa-shell{box-sizing:border-box;max-width:780px;margin:0 auto;padding:0 12px;width:100%;}.pwa-shell:empty{display:none;}

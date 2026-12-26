@@ -28,5 +28,5 @@ export default defineConfig(({mode})=>{
    .replace('Сдельщик 3.0 · Тест</p>','Сдельщик 3.0</p>')
    .replaceAll('Вступить по коду</a>','Вступить по приглашению</a>');
    return profile==='production'?html.replace('<title>Сдельщик · Тест</title>','<title>Сдельщик</title>'):html;}}],
-  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html'),...(['test-v3','test-v31','production-v3'].includes(profile)?{feedback:page('./feedback.html'),former:page('./former.html')}:{})}}}};
+  build:{rolldownOptions:{input:{index:page('./index.html'),team:page('./team.html'),...(profile==='test-v31'?{personalVault:page('./personal-vault.js')}:{}),...(['test-v3','test-v31','production-v3'].includes(profile)?{feedback:page('./feedback.html'),former:page('./former.html')}:{})}}}};
 });

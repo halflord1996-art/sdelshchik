@@ -1,0 +1,11 @@
+#sdel-personal-gate{box-sizing:border-box;width:min(100%,520px);margin:1rem auto;padding:1rem;overflow-wrap:anywhere}
+#sdel-personal-gate h1{font-size:1.55rem}
+#sdel-personal-gate label{display:block;margin:.75rem 0 .4rem}
+#sdel-personal-gate input:not([type=checkbox]),#sdel-personal-gate select,#sdel-personal-gate button{display:block;width:100%;margin-top:.3rem;box-sizing:border-box}
+#sdel-personal-gate [hidden],main[hidden]{display:none!important}
+#sdel-personal-gate .vault-consent{display:flex;align-items:flex-start;gap:.55rem}
+#sdel-personal-gate .vault-consent input{flex:0 0 auto;margin-top:.25rem}
+#sdel-personal-gate button{margin-top:1rem}
+#vaultLock{font-size:.875rem;min-height:44px}
+
+.vault-company-links{display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0}.vault-company-links a{font-weight:600;overflow-wrap:anywhere}

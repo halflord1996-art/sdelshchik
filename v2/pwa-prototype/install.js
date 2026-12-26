@@ -1,86 +1,72 @@
-// This script is emitted only by the isolated 3.1 personal-mode prototype.
+// Installed only on the isolated 3.1 test path. Never process authentication URLs.
 (() => {
   const scope = '/test-v31/';
-  if (!location.pathname.startsWith(scope)
-      || document.querySelector('meta[name="sdel-release"]')?.content !== 'test-v31'
-      || !['/test-v31/', '/test-v31/index.html'].includes(location.pathname)) return;
-  // Do not offer installation in the middle of authentication/recovery/invitation.
-  if (location.search || location.hash) return;
+  if (document.querySelector('meta[name="sdel-release"]')?.content !== 'test-v31'
+      || ![scope, scope+'index.html', scope+'team.html'].includes(location.pathname)) return;
+  const authRoute = !!(location.search || location.hash);
+  const safeManualRoute = !location.hash && [...new URLSearchParams(location.search).keys()].every(key=>key==='open');
+  const personal = !location.pathname.endsWith('team.html');
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const cooldownKey = 'sdelshchik-test-v31:install-later';
-  let deferred = null;
-  let dismissed = false;
+  const interval = 7*24*60*60*1000;
+  let deferred = null, dismissed = false, force = false;
   try { dismissed = Number(localStorage.getItem(cooldownKey)) > Date.now(); } catch {}
-  const host = document.querySelector('main');
-  if (!host) return;
-  const status = document.createElement('p');
-  status.setAttribute('role', 'status');
-  status.className = 'pwa-status';
-  const panel = document.createElement('aside');
-  panel.className = 'pwa-panel';
-  panel.hidden = true;
-  const title = document.createElement('strong');
-  title.textContent = 'Сдельщик на главном экране';
-  const message = document.createElement('p');
-  const install = document.createElement('button');
-  install.type = 'button';
-  install.textContent = 'Установить';
-  const later = document.createElement('button');
-  later.type = 'button';
-  later.textContent = 'Позже';
-  panel.append(title, message, install, later);
-  host.prepend(status, panel);
-  let ready = false;
-  let failed = false;
-  function updateStatus() {
+  const main = document.querySelector('main');
+  if (!main) return;
+  const host=personal?document.createElement('div'):main;
+  if(personal){host.className='pwa-shell';main.before(host);}
+  const status = document.createElement('p'); status.setAttribute('role','status'); status.className='pwa-status';
+  const panel = document.createElement('aside'); panel.className='pwa-panel'; panel.hidden=true;
+  const title=document.createElement('strong');title.textContent='Сдельщик на главном экране';
+  const message=document.createElement('p');
+  const install=document.createElement('button');install.type='button';install.textContent='Установить';
+  const later=document.createElement('button');later.type='button';later.textContent='Позже';
+  panel.append(title,message,install,later);
+  const update=document.createElement('button');update.type='button';update.className='pwa-update';update.hidden=true;update.textContent='Доступно обновление · обновить';
+  if(!authRoute) host.prepend(status,panel,update);
+  let ready=false,failed=false,refreshing=false,changedElsewhere=false;
+  function updateStatus(){
     status.textContent = navigator.onLine
-      ? (ready ? 'Личный учёт на этом устройстве доступен без интернета.' : failed ? 'Автономный запуск пока недоступен. Не закрывайте приложение без связи.' : 'Готовим личный учёт к работе без интернета…')
-      : 'Нет интернета. Личный журнал сохраняется только на этом устройстве. Бригадный режим требует связи.';
+      ? (ready ? (personal?'Личный учёт на этом устройстве доступен без интернета.':'Оболочка доступна без интернета. Для проверки доступа к бригаде нужна связь.') : failed?'Автономный запуск пока недоступен. Не закрывайте приложение без связи.':'Готовим приложение к работе без интернета…')
+      : personal?'Нет интернета. Личный журнал сохраняется только на этом устройстве.':'Нет интернета. Серверные данные не обновляются.';
   }
-  function offer() {
-    panel.hidden = standalone() || dismissed || (!ios && !deferred);
-    if (panel.hidden) return;
-    message.textContent = ios
-      ? 'В Safari нажмите «Поделиться» → «На экран Домой». Уже есть записи? Сначала сохраните резервную копию из истории: данные вкладки Safari могут не перенестись в установленный сайт.'
-      : 'Быстро открывайте личный журнал с главного экрана. Перед установкой сохраните резервную копию, если уже есть записи.';
-    install.hidden = !deferred;
+  function offer(){
+    panel.hidden=standalone() || (authRoute&&!force) || (!force&&(dismissed||(!ios&&!deferred)||!personal));
+    if(panel.hidden)return;
+    message.textContent=ios?'В Safari нажмите «Поделиться» → «На экран Домой». Уже есть записи? Сначала сохраните резервную копию в настройках: данные вкладки Safari могут не перенестись в установленный сайт.' : deferred?'Быстро открывайте «Сдельщик» с главного экрана. Перед установкой сохраните резервную копию.':'Откройте меню браузера и выберите «Установить приложение» или «Добавить на главный экран», если пункт доступен. Перед установкой сохраните резервную копию.';
+    install.hidden=!deferred;
   }
-  addEventListener('beforeinstallprompt', event => {
-    event.preventDefault();
-    deferred = event;
-    offer();
+  function snooze(){dismissed=true; force=false;try{localStorage.setItem(cooldownKey,String(Date.now()+interval))}catch{}offer()}
+  addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferred=event;offer()});
+  addEventListener('appinstalled',()=>{deferred=null;snooze()});
+  matchMedia('(display-mode: standalone)').addEventListener?.('change',offer);
+  addEventListener('sdel-install-request',()=>{
+    if(standalone())return;
+    // Deliberately do not interrupt authentication links, even a manual request.
+    if(!safeManualRoute){alert('Откройте главную страницу приложения и выберите установку в настройках.');return}
+    if(!panel.isConnected)host.prepend(panel);
+    force=true;offer();panel.scrollIntoView({block:'nearest'});
   });
-  addEventListener('appinstalled', () => { deferred = null; panel.hidden = true; });
-  matchMedia('(display-mode: standalone)').addEventListener?.('change', offer);
-  later.addEventListener('click', () => {
-    dismissed = true;
-    try { localStorage.setItem(cooldownKey, String(Date.now()+7*24*60*60*1000)); } catch {}
-    offer();
+  later.addEventListener('click',snooze);
+  install.addEventListener('click',async()=>{
+    const prompt=deferred;if(!prompt)return;deferred=null;install.disabled=true;
+    try{await prompt.prompt();await prompt.userChoice}catch{}finally{install.disabled=false;snooze()}
   });
-  install.addEventListener('click', async () => {
-    const prompt = deferred;
-    if (!prompt) return;
-    deferred = null;
-    install.disabled = true;
-    try { await prompt.prompt(); await prompt.userChoice; } catch {}
-    finally { install.disabled = false; dismissed = true; offer(); }
-  });
-  addEventListener('online', updateStatus);
-  addEventListener('offline', updateStatus);
-  updateStatus();
-  offer();
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js', {scope:'./'}).then(async () => {
-      await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Offline preparation timed out')),30000))]);
-      ready = true;
-      updateStatus();
-    }).catch(() => {
-      failed = true;
-      updateStatus();
-    });
-  } else {
-    status.textContent = 'Этот браузер не поддерживает автономный запуск.';
-  }
+  addEventListener('online',updateStatus);addEventListener('offline',updateStatus);updateStatus();offer();
+  if('serviceWorker'in navigator){
+    navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(async registration=>{
+      const showUpdate=()=>{update.hidden=!registration.waiting||authRoute||!navigator.serviceWorker.controller};
+      registration.addEventListener('updatefound',()=>registration.installing?.addEventListener('statechange',showUpdate));showUpdate();
+      update.addEventListener('click',()=>{
+        if(!navigator.onLine||(!changedElsewhere&&!registration.waiting))return;
+        if(!confirm('Перед обновлением завершите или сохраните черновик. Обновить приложение сейчас?'))return;
+        if(changedElsewhere){location.reload();return;}
+        refreshing=true;update.disabled=true;registration.waiting.postMessage({type:'SDEL_ACTIVATE_UPDATE'});
+      });
+      navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refreshing){refreshing=false;location.reload()}else if(ready){changedElsewhere=true;showUpdate()}});
+      addEventListener('online',()=>registration.update().catch(()=>{}));
+      await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Offline preparation timed out')),30000))]);ready=true;updateStatus();showUpdate();
+    }).catch(()=>{failed=true;updateStatus()});
+  }else{status.textContent='Этот браузер не поддерживает автономный запуск.'}
 })();
