@@ -79,6 +79,14 @@ def run():
    assert [x['balance_kopecks'] for x in after['finance']['members'] if x['user_id']==f.master]==[320000]
    qa.nav(m,'Главная');expect(f.dashboard(m).locator('.crew-today')).to_contain_text(re.compile(r'3\s*200'))
    print('PASS H05 closed/reopened encrypted retry; exact one physical report, 3200 earned and balance, master UI 3200',flush=True)
+   # Compare an actual downloaded export with the same server's fresh dashboard snapshot.
+   qa.nav(f.l,'Объекты')
+   with f.l.expect_download(timeout=60000) as downloaded:qa.btn(f.l,'Экспорт компании JSON',f.dashboard(f.l)).click()
+   payload=json.loads(Path(downloaded.value.path()).read_text())
+   authoritative=snapshot();assert payload['synchronizedAt']
+   assert [(x['id'],x['object_id'],x['version'],x['items'][0]['quantity']) for x in payload['reports']]==[(x['id'],x['object_id'],x['version'],x['items'][0]['quantity']) for x in authoritative['state']['reports']]
+   assert payload['accruals']==authoritative['finance']['accruals'] and payload['payments']==authoritative['finance']['payments']
+   print('PASS H06 downloaded company JSON matches live Supabase quantity, version, accruals and payments',flush=True)
    for c in [f.c,f.mctx,f.pctx,f.outctx]:c.close()
  finally:db.http.close()
 

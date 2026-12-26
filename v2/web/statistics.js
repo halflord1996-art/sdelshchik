@@ -82,6 +82,11 @@ const h=(tag,attrs={},...children)=>{
 const money=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2});
 const format=(n,scale)=>Number.isFinite(n)?money.format(n/scale):'—';
 const dateText=x=>x.split('-').reverse().join('.');
+const percentFormat=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+export function goalProgress(monthly,goal){
+ const amount=validGoal(goal)?goal:0,earned=Math.max(0,numeric(monthly));
+ return {amount,percent:amount?earned/amount*100:0,remaining:Math.max(0,Math.round((amount-earned)*100)/100),value:Math.min(earned,amount)};
+}
 const localPeriod=period=>financePeriod(period);
 export const newStatisticsFilter=()=>({period:'month',start:'',end:''});
 export function mountStatistics({rows=[],scope,goal=0,setGoal,scale=1,filter=newStatisticsFilter(),back,unavailable=false}){
@@ -130,8 +135,8 @@ export function mountStatistics({rows=[],scope,goal=0,setGoal,scale=1,filter=new
  const refreshGoal=()=>{
   goalBox.replaceChildren(h('h3',{},'Моя цель на месяц'));
   const monthly=statistics(rows,localPeriod('month')).total/scale;
-  const amount=validGoal(goal)?goal:0,percent=amount?Math.max(0,monthly/amount*100):0;
-  if(amount){goalBox.append(h('p',{'data-testid':'stat-goal-progress'},money.format(monthly)+' из '+money.format(amount)+' · '+Math.floor(percent)+'%'),h('progress',{value:Math.min(monthly,amount),max:amount,'aria-label':'Прогресс месячной цели'}));}
+  const {amount,percent,remaining,value}=goalProgress(monthly,goal);
+  if(amount){goalBox.append(h('p',{'data-testid':'stat-goal-progress'},money.format(monthly)+' из '+money.format(amount)+' · '+percentFormat.format(percent)+'%'),h('progress',{value,max:amount,'aria-label':'Прогресс месячной цели'}),h('p',{'data-testid':'stat-goal-remaining'},'Осталось '+money.format(remaining)));}
   else goalBox.append(h('p',{class:'stat-muted'},'Цель пока не задана.'));
   if(setGoal){
    const input=h('input',{type:'number',inputmode:'decimal',min:'0',max:'1000000000',step:'0.01',value:amount||'',placeholder:'Например, 100000','aria-label':'Цель на месяц, ₽'});

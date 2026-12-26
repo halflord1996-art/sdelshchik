@@ -40,9 +40,10 @@ export function makeOfflineVault({namespace,user,crew,storage,crypto=globalThis.
     await api.save('__created',true); // Persist authentication envelope immediately.
    }
   },read(type){return unlocked&&Object.hasOwn(values,type)?clone(values[type]):null;},
-  save(type,value){
+  save(type,value){return api.saveMany({[type]:value});},
+  saveMany(changes){
    if(!unlocked)return Promise.reject(Error('Сначала разблокируй локальные черновики.'));
-   const g=generation,k=key,s=salt;if(value==null)delete values[type];else values[type]=clone(value);
+   const g=generation,k=key,s=salt;for(const [type,value] of Object.entries(changes)){if(value==null)delete values[type];else values[type]=clone(value);}
    const next=clone(values);
    const job=queue.catch(()=>{}).then(async()=>{
     check(g);
@@ -59,4 +60,37 @@ export function makeOfflineVault({namespace,user,crew,storage,crypto=globalThis.
   },flush:()=>queue,lock(){generation++;unlocked=false;key=null;salt=null;raw=null;values={};}
  };
  return api;
+}
+
+// Preserve operation identity and migrate the old single-draft slot in one
+// authenticated envelope. Old unresolved submissions must retain exact payload.
+export async function readDraftCollection(vault){
+ const list=vault.read('drafts')??[], legacy=vault.read('draft');
+ if(!Array.isArray(list)||list.some(d=>!d||typeof d.key!=='string')||legacy&&typeof legacy.key!=='string')throw Error('Не удалось прочитать список черновиков. Исходные данные не изменены.');
+ const unique=new Map(list.map(d=>[d.key,d]));
+ if(legacy&&!unique.has(legacy.key))unique.set(legacy.key,legacy);
+ const drafts=[...unique.values()];
+ if(legacy)await vault.saveMany({drafts,draft:null});
+ return drafts;
+}
+export function upsertDraft(drafts,draft){
+ if(!draft?.key)throw Error('Черновик без номера операции.');
+ return [clone(draft),...drafts.filter(d=>d.key!==draft.key)];
+}
+// Resolve an archived or merged source only for explanation, not mutation.
+// A missing/invalid successor is treated as unavailable.
+export function draftObjectStatus(id,objects,aliases={}){
+ const byId=new Map(objects.map(o=>[o.id,o])),source=byId.get(id);
+ if(!id)return {kind:'missing'};
+ let next=id;const seen=new Set();
+ while(!seen.has(next)){
+  seen.add(next);
+  const target=byId.get(next)?.merged_into??aliases[next];
+  if(!target)break;
+  next=target;
+ }
+ const current=byId.get(next);
+ if(next!==id&&current&&!current.archived_at&&!current.merged_into&&!aliases[next])return {kind:'merged',source,target:current};
+ if(source&&!source.archived_at&&!source.merged_into&&!aliases[id])return {kind:'active',source,target:source};
+ return {kind:source?.archived_at?'archived':'missing',source};
 }

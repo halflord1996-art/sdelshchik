@@ -1,6 +1,7 @@
 export const KNOWN_TEST_PROJECT = 'mfrlvfcizyzdasvlifde';
 export const KNOWN_PRODUCTION_PROJECT = 'qewjvqdjuqjwrxiemjie';
 export const PRODUCTION_SITE = 'https://sdelshchik.ru/preview/';
+export const TEST_V31_SITE = 'https://sdelshchik.ru/test-v31/';
 
 function projectRef(endpoint) {
  if(!endpoint)return null;
@@ -24,7 +25,9 @@ export function releaseConfig(env, href) {
  const prototype=profile==='test-v31';
  const v3=['test-v3','test-v31','production-v3'].includes(profile);
  const production=profile==='production'||profile==='production-v3';
- const callback=production?PRODUCTION_SITE:new URL('./',href).href;
+ // A 3.1 build copied to a mirror or opened from a different URL must never
+ // ask Auth to deliver links to that arbitrary origin. Other releases are unchanged.
+ const callback=production?PRODUCTION_SITE:prototype?TEST_V31_SITE:new URL('./',href).href;
  const url=(production?env.VITE_PRODUCTION_SUPABASE_URL:env.VITE_SUPABASE_URL)?.trim();
  const key=(production?env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY)?.trim();
  const turnstileSiteKey=env.VITE_TURNSTILE_SITE_KEY?.trim()||null;

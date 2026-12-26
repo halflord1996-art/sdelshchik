@@ -74,6 +74,14 @@ with TemporaryDirectory() as tmp:
         button(p,'История').click()
         expect(p.locator('#records .entry')).to_have_count(1)
         print('PASS offline 4 × 800 = 3200; restart/reconnect no duplicates')
+        # Keep a second, unfinished journal draft while updating the service worker.
+        button(p,'Работа').click()
+        p.locator('#site').fill('QA unsent draft update')
+        button(p,'Увеличить: Обычная дверь').click()
+        p.locator('#rows .entry input[type=number]').nth(0).fill('8')
+        p.locator('#rows .entry input[type=number]').nth(1).fill('700')
+        before_update=ctx.new_page()
+        before_update.goto(base+'/test-v31/')
         # Simulate the next built release with a changed cache version and page marker.
         html=root/'test-v31'/'index.html'
         sw=root/'test-v31'/'sw.js'
@@ -92,7 +100,13 @@ with TemporaryDirectory() as tmp:
         expect(p.locator('#records .entry')).to_have_count(1)
         assert '3200' in ''.join(p.locator('#records .entry b').inner_text().split())
         assert p.evaluate('caches.keys().then(keys=>keys.filter(x=>x.startsWith("sdel-pwa:")).length)') == 1
-        print('PASS waiting update accepted; new version loads, saved record and scope unchanged')
+        button(p,'Работа').click()
+        expect(p.locator('#site')).to_have_value('QA unsent draft update')
+        expect(p.locator('#rows .entry input[type=number]').nth(0)).to_have_value('8')
+        expect(p.locator('#rows .entry input[type=number]').nth(1)).to_have_value('700')
+        expect(before_update.locator('.pwa-update')).to_be_visible(timeout=20000)
+        before_update.close()
+        print('PASS waiting update accepted; saved record and unfinished draft preserved, stale second tab offered reload')
         assert p.evaluate("!Object.values(localStorage).some(x=>x.includes('QA Offline')||x.includes('QA PWA'))")
         for path in ('preview','test-v3'):
             p.goto(base+'/'+path+'/')
@@ -103,6 +117,42 @@ with TemporaryDirectory() as tmp:
         assert p.locator('.pwa-panel').count()==0
         assert p.evaluate("caches.keys().then(async keys=>(await Promise.all(keys.map(async k=>(await (await caches.open(k)).keys()).every(r=>!r.url.includes('?'))))).every(Boolean))")
         print('PASS normal query route receives no install prompt and is not cached')
+        # Full cold company routes: a static informational screen rather than
+        # cached financial data or a stale authenticated application.
+        ctx.set_offline(True)
+        p.close()
+        p=ctx.new_page()
+        for route in ['team.html?open=records','team.html','team.html?open=lead','team.html?open=join']:
+            p.goto(base+'/test-v31/'+route)
+            expect(p.locator('#offline-company')).to_be_visible(timeout=15000)
+            expect(p.locator('#offline-company')).to_contain_text('срок сессии')
+            expect(p.locator('#offline-company')).to_contain_text('черновики остаются')
+            assert p.locator('script').count()==0 and p.locator('input').count()==0
+            assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            assert p.url.endswith(route)
+        print('PASS four corporate cold offline routes return only static information, no auth SDK or stale records')
+        # Auth callbacks and unknown query strings must not be handled by the worker.
+        p.close()
+        for route in ['team.html?code=qa-unrelated','team.html?open=records&unknown=1','team.html?open=join&access=recover','team.html?open=records&open=lead']:
+            p=ctx.new_page()
+            try:
+                p.goto(base+'/test-v31/'+route,timeout=5000)
+                raise AssertionError('Unexpected offline navigation to sensitive/unknown route')
+            except Exception as exc:
+                assert 'ERR_INTERNET_DISCONNECTED' in str(exc),str(exc)
+            finally:
+                p.close()
+        print('PASS callbacks, recovery links and unrecognized queries are not intercepted or cached')
+        p=ctx.new_page()
+        p.goto(base+'/test-v31/team.html?open=records')
+        ctx.set_offline(False)
+        p.get_by_role('link',name='Проверить связь и открыть компанию').click()
+        expect(p.locator('#offline-company')).to_have_count(0)
+        expect(p.locator('#status')).to_be_attached()
+        assert p.url.endswith('team.html?open=records')
+        assert p.evaluate("caches.keys().then(async keys=>(await Promise.all(keys.map(async k=>(await (await caches.open(k)).keys()).every(r=>!r.url.includes('?'))))).every(Boolean))")
+        print('PASS reconnect opens original corporate journal route, no query cache entries')
+
         ctx.close()
         mobile=browser.new_context(user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',viewport={'width':360,'height':800},is_mobile=True,has_touch=True)
         p=mobile.new_page();p.goto(base+'/test-v31/')

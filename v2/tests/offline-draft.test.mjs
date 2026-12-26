@@ -20,3 +20,21 @@ test('two tabs do not silently overwrite each other; ordered rapid writes preser
  storage.map.clear();const a=create();await a.unlock(password);const b=create();await b.unlock(password);
  await Promise.all([a.save('draft',{q:1}),a.save('draft',{q:2}),a.save('draft',{q:3})]);assert.deepEqual(a.read('draft'),{q:3});await assert.rejects(b.save('draft',{q:4}),/другой вкладке/);const c=create();await c.unlock(password);assert.deepEqual(c.read('draft'),{q:3});
 });
+
+import {readDraftCollection,upsertDraft,draftObjectStatus} from '../web/offline-draft.js';
+test('legacy single draft is migrated atomically without changing the saved operation',async()=>{
+ storage.map.clear();const a=create();await a.unlock(password);await a.save('draft',draft);const list=await readDraftCollection(a);
+ assert.deepEqual(list,[draft]);assert.equal(a.read('draft'),null);
+ const second={...draft,key:'another-key',object:'Another object'};await a.save('drafts',upsertDraft(list,second));a.lock();
+ const b=create();await b.unlock(password);assert.deepEqual(await readDraftCollection(b),[second,draft]);await b.save('drafts',[second]);b.lock();
+ const c=create();await c.unlock(password);assert.deepEqual(await readDraftCollection(c),[second]);assert(![...storage.map.values()].join('').includes(second.object));
+});
+test('archive or merge resolution never picks an unrelated active object',()=>{
+ const objects=[{id:'a',name:'Old',archived_at:'today'},{id:'b',name:'Unrelated'},{id:'c',name:'Target'}];
+ assert.equal(draftObjectStatus('a',objects).kind,'archived');
+ assert.equal(draftObjectStatus('missing',objects).kind,'missing');
+ assert.equal(draftObjectStatus('a',objects,{a:'c'}).target.id,'c');
+ assert.equal(draftObjectStatus('a',objects,{a:'b',b:'c'}).target.id,'c');
+ assert.equal(draftObjectStatus('a',objects,{a:'b',b:'a'}).kind,'archived');
+ assert.equal(draftObjectStatus('c',objects).kind,'active');
+});

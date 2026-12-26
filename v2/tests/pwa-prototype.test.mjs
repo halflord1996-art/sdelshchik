@@ -21,3 +21,12 @@ test('3.1 refuses production, partial or unrelated configuration',()=>{
 });
 
 test('3.1 permits only isolated test backend with separate auth key',()=>{const c=releaseConfig({...env,VITE_SUPABASE_URL:`https://${KNOWN_TEST_PROJECT}.supabase.co`,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test'},'https://sdelshchik.ru/test-v31/team.html');assert.equal(c.namespace,`sdelshchik-test-v31:${KNOWN_TEST_PROJECT}`);assert.notEqual(c.authStorageKey,releaseConfig({VITE_SDELSHCHIK_PROFILE:'test-v3',VITE_SUPABASE_URL:`https://${KNOWN_TEST_PROJECT}.supabase.co`,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test'},'https://sdelshchik.ru/test-v3/team.html').authStorageKey);});
+
+// The public auth redirect is not inferred from arbitrary document URLs.
+test('3.1 signup and recovery callback is the exact allowlisted deployment URL',()=>{
+ for(const href of ['https://sdelshchik.ru/test-v31/team.html?open=lead','https://unrelated.invalid/path/team.html','http://127.0.0.1:4173/team.html']){
+  const c=releaseConfig(env,href);assert.equal(c.callback,'https://sdelshchik.ru/test-v31/');
+ }
+ const v3=releaseConfig({VITE_SDELSHCHIK_PROFILE:'test-v3'},'https://sdelshchik.ru/test-v3/team.html');
+ assert.equal(v3.callback,'https://sdelshchik.ru/test-v3/');
+});

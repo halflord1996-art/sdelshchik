@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {personalStatisticsRows,companyStatisticsRows,allocateReportItems,statistics} from '../web/statistics.js';
+import {personalStatisticsRows,companyStatisticsRows,allocateReportItems,statistics,goalProgress} from '../web/statistics.js';
 import {financePeriodTotals} from '../web/v3-leader.js';
 const sum=rs=>rs.reduce((s,r)=>s+(r.p??0)*r.q/r.c,0);
 const door=(q=1,p=800,c=1)=>({n:'Дверь',p,q,c,u:'шт.'});
@@ -47,3 +47,11 @@ test('recovery/duplicate rows do not inflate statistics and object names use lat
  const rows=companyStatisticsRows({accruals:[own[0],own[0]]},'me',()=> 'Объединённый объект');
  assert.equal(rows.length,1);assert.equal(rows[0].object,'Объединённый объект');assert.equal(rows[0].amount,240001);
 });
+
+ test('monthly goal preserves fractional percentage, clamps remaining at zero, and excludes payouts',()=>{
+ assert.deepEqual(goalProgress(48500,100000),{amount:100000,percent:48.5,remaining:51500,value:48500});
+ assert.deepEqual(goalProgress(42500,100000),{amount:100000,percent:42.5,remaining:57500,value:42500});
+ assert.deepEqual(goalProgress(125000,100000),{amount:100000,percent:125,remaining:0,value:100000});
+ const f={accruals:[accr('one','me','2026-12-01',4850000,[])],payments:[{user_id:'me',paid_on:'2026-12-01',amount_kopecks:600000,status:'confirmed'}]};
+ assert.equal(goalProgress(statistics(companyStatisticsRows(f,'me')).total/100,100000).remaining,51500);
+ });

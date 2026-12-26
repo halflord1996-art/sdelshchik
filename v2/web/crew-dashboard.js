@@ -4,7 +4,7 @@ import {defaultRate,parseRate,priceText,publicKind} from './ledger.js';
 import {v3LeaderView,v3ObjectControls} from './v3-leader.js';
 import {actorLabel,objectLabel,objectMatches} from './company-labels.js';
 import {companyStatisticsRows,mountStatistics,newStatisticsFilter} from './statistics.js';
-import {makeOfflineVault} from './offline-draft.js';
+import {makeOfflineVault,readDraftCollection,upsertDraft,draftObjectStatus} from './offline-draft.js';
 
 const h=(tag,attrs={},...children)=>{
  const el=document.createElement(tag);
@@ -101,8 +101,8 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  const objectFilters=new Map();
  const statisticsEnabled=()=>document.querySelector?.('meta[name="sdel-release"]')?.content==='test-v31';
  let statisticsFilter=newStatisticsFilter();
- let vault=null,vaultDialog=null,vaultPending=0,vaultProblem='',needsOnlineCheck=false,verifiedContext=false;
- function retireVault(){const prior=vault;vault=null;vaultDialog?.close();vaultDialog=null;vaultPending=0;vaultProblem='';return prior?prior.flush().then(()=>true,()=>false).finally(()=>prior.lock()):Promise.resolve(true);}
+ let drafts=[],vault=null,vaultDialog=null,vaultPending=0,vaultProblem='',needsOnlineCheck=false,verifiedContext=false;
+ function retireVault(){const prior=vault;drafts=[];vault=null;vaultDialog?.close();vaultDialog=null;vaultPending=0;vaultProblem='';return prior?prior.flush().then(()=>true,()=>false).finally(()=>prior.lock()):Promise.resolve(true);}
  function lockCompanyData(){retireVault();verifiedContext=false;state=null;company=null;finance=null;notifications=null;editor=null;draft=null;lastSync=null;}
  const offline=()=>offlineV31&&navigator.onLine===false;
  const expired=()=>offlineV31&&(!ctx?.expiresAt||Date.now()>=ctx.expiresAt*1000);
@@ -131,7 +131,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    dialog.addEventListener('close',()=>{if(vaultDialog===dialog)vaultDialog=null;field.value='';if(second)second.value='';dialog.remove();if(!completed)active.lock();resolve(completed);},{once:true});
    form.onsubmit=async ev=>{ev.preventDefault();if(go.disabled)return;if(second&&field.value!==second.value){status.textContent='Пароли не совпадают.';return;}go.disabled=true;status.textContent='Проверяю локальную защиту…';
     const password=field.value;field.value='';if(second)second.value='';
-    try{await active.unlock(password);if(vaultDialog!==dialog||!ctx||ctx.id!==here.id||ctx.user!==here.user||!verifiedContext||expired()){active.lock();dialog.close();return;}vault=active;draft=active.read('draft');completed=true;dialog.close();}
+    try{await active.unlock(password);if(vaultDialog!==dialog||!ctx||ctx.id!==here.id||ctx.user!==here.user||!verifiedContext||expired()){active.lock();dialog.close();return;}const collection=await readDraftCollection(active);if(vaultDialog!==dialog||!ctx||ctx.id!==here.id||ctx.user!==here.user||!verifiedContext||expired()){active.lock();dialog.close();return;}vault=active;drafts=collection;draft=drafts[0]??null;completed=true;dialog.close();}
     catch(e){status.textContent=e.message;go.disabled=false;field.focus();}
    };dialog.showModal();field.focus();
   });
@@ -141,6 +141,31 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  // Read-only views, including financial cards and object progress, still repaint.
  const markDirty=event=>{const t=event.target;if(view==='history'||view==='statistics')return;if(t?.matches('input:not([readonly]),select,textarea:not([readonly])')&&t.closest('form,.crew-card'))dirty=true;};
  content.addEventListener('input',markDirty);content.addEventListener('change',markDirty);
+ function draftStatus(object){return draftObjectStatus(object,asArray(state?.objects),{...(company?.aliases??{}),...Object.fromEntries(asArray(company?.merged_objects).map(x=>[x.id,x.target_id]))});}
+ function rememberObject(e,id){
+  const prior=e.object,priorName=e.objectName;
+  if(prior&&draftStatus(prior).kind!=='active'&&!e.retargeted){e.originalObject=prior;e.originalObjectName=priorName;e.retargeted=true;}
+  e.object=id;
+  e.objectName=pickObject(id)?.name??(id?'Объект '+id:'');
+  if(id&&!e.retargeted){e.originalObject=id;e.originalObjectName=e.objectName;}
+ }
+ function ensureDraftObjectIdentity(e){
+  if(e.object&&!e.objectName)e.objectName=pickObject(e.object)?.name??'Объект '+e.object;
+  if(e.object&&!e.originalObject){e.originalObject=e.object;e.originalObjectName=e.objectName;}
+ }
+ function objectWarning(e,status){
+  const source=e.objectName||status.source?.name||'Исходный объект';
+  if(status.kind==='merged')return 'Объект «'+source+'» объединён с «'+status.target.name+'». Выбери объект-преемник явно. Работы и номер черновика сохранены.';
+  if(status.kind==='archived')return 'Объект «'+source+'» архивирован. Выбери другой действующий объект явно. Работы и номер черновика сохранены.';
+  return e.object?'Объект «'+source+'» недоступен. Выбери другой действующий объект явно. Работы сохранены.':'Выбери действующий объект.';
+ }
+ async function removeDraft(key){
+  if(!offlineV31){if(!await localWrite('draft',null))return false;draft=null;return true;}
+  const owner=vault,previous=drafts.find(d=>d.key===key);drafts=drafts.filter(d=>d.key!==key);draft=drafts[0]??null;
+  if(await localWrite('drafts',drafts))return true;
+  if(vault===owner&&previous&&!drafts.some(d=>d.key===key)){drafts=upsertDraft(drafts,previous);draft=drafts[0]??null;}
+  return false;
+ }
  function paintSync(){
   if(offlineV31&&editor?.mode==='create'&&!editor.sending){const save=content.querySelector('[data-testid=crew-save-report]');if(save&&!save.disabled)save.textContent=offline()?'Сохранить локальный черновик':'Сохранить работы';}
   const time=lastSync?new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'medium'}).format(lastSync):'ещё нет';
@@ -175,8 +200,13 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  }
  function rateLine(r,item){const rate=visibleRate(r,item);return rate===undefined?null:rate==null?'Расценка не задана':amountText(rate)+' за ед. · Сумма позиции: '+amountText(Math.round(Number(rate)*Number(item.quantity)));}
  const focus=()=>content.querySelector('h2')?.focus({preventScroll:true});
- const switchView=(next,object=null)=>{
-  if(view==='editor'&&editor?.mode==='create')persistDraft();
+ const switchView=async(next,object=null)=>{
+  if(view==='editor'&&editor?.mode==='create'){
+   if(offlineV31){const current=editor,identity=ctx;
+    if(!await persistDraft()){say('Черновик не сохранён. Не закрывай страницу.');return;}
+    if(editor!==current||ctx?.id!==identity?.id||ctx?.user!==identity?.user)return;
+   }else persistDraft();
+  }
   view=next;activeObject=object;editor=null;say();paint();window.scrollTo(0,0);focus();
   if(v3)void refresh({quiet:true});
  };
@@ -246,7 +276,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   if(!state){content.replaceChildren(h('section',{},caption(view==='history'?'Корпоративный журнал':'Бригада'),p(loading?'Загружаю данные компании…':'Данные компании не загружены. Обнови данные, чтобы продолжить.'),loading?null:button('Обновить',()=>refresh())));return;}
   if(v3&&company?.enabled===false){content.replaceChildren(companyActivationView());return;}
   const admin=()=>v3LeaderView({view,ctx,state,company,finance,notifications,h,p,caption,button,label,action,act,rpc,refresh,say,switchView,reportCard,amountText,dayText,manage,exportCompany:()=>exportHistory(true)});
-  const routes={home:homeView,'leader-home':isLead()?admin:homeView,objects:objectsView,object:objectView,history:historyView,crew:v3&&isLead()?admin:crewView,catalog:v3&&isLead()?admin:masterCatalogView,finance:admin,statistics:statisticsView,notifications:notificationView,editor:editorView,report:reportView};
+  const routes={home:homeView,'leader-home':isLead()?admin:homeView,objects:objectsView,object:objectView,history:historyView,crew:v3&&isLead()?admin:crewView,catalog:v3&&isLead()?admin:masterCatalogView,finance:admin,statistics:statisticsView,drafts:draftsView,notifications:notificationView,editor:editorView,report:reportView};
   content.replaceChildren(routes[view]());
  }
  const act=(el,fn,success)=>async event=>{
@@ -287,6 +317,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    v3&&own?p('Осталось получить: '+amountText(Math.max(0,Number(own.balance_kopecks)))+' · Выплачено: '+amountText(own.paid_kopecks)+' (за всё время)'+(Number(own.balance_kopecks)<0?' · Аванс: '+amountText(-Number(own.balance_kopecks)):'')):null,
    v3?p('Расчёт по прайсу компании. Вкладка «Финансы» показывает отдельно согласованные начисления и выплаты. Личные записи вне компании не входят.'):null,
    button(draft?'Продолжить черновик':'Добавить работы',()=>startEditor('create'),'primary crew-wide'),
+   offlineV31?button('Локальные черновики'+(drafts.length?' ('+drafts.length+')':''),()=>openDrafts(),'quiet'):null,
    h('div',{class:'crew-shortcuts'},button('Объекты',()=>switchView('objects')),button('Бригада',()=>switchView('crew'))),
    v3&&statisticsEnabled()&&!isLead()?button('Моя статистика',()=>switchView('statistics')):null,
    canRecover()&&company?.enabled&&!company?.has_recovery?h('div',{class:'crew-card v3-access-setup'},
@@ -673,13 +704,46 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   const past=actorReports().slice(0,20).flatMap(r=>asArray(r.items).map(i=>publicKind(i.kind)));
   return [...new Set([...past,...directions.doors.kinds.map(publicKind)])].slice(0,6);
  }
- async function startEditor(mode,id=null,object=null,day=null){
+ async function openDrafts(){
+  const here=ctx;
+  if(await ensureVault()&&ctx?.id===here?.id&&ctx?.user===here?.user)switchView('drafts');
+ }
+ function draftsView(){
+  const rows=drafts.map(d=>{
+   const estimate=quotedShare(asArray(d.items),myId(),asArray(d.people));
+   return h('article',{class:'crew-card'},h('strong',{},d.objectName||pickObject(d.object)?.name||'Объект не выбран'),
+    p(dayText(d.day)+' · Предварительная доля: '+amountText(estimate.share)),
+    d.sending?p('Ответ сервера не подтверждён. Повтори отправку тем же номером.'):null,
+    button('Открыть черновик',()=>startEditor('create',null,null,null,{draftKey:d.key}),'primary'),
+    (!d.sending||d.conflicted)?button('Удалить черновик',async()=>{
+     if(!window.confirm('Удалить этот локальный черновик? Уже сохранённые работы не изменятся.'))return;
+     if(await removeDraft(d.key))paint();else say('Не удалось удалить черновик.');
+    },'quiet'):null);
+  });
+  return h('section',{},caption('Локальные черновики'),p('Хранятся на устройстве зашифрованными. Отправка только вручную после проверки доступа.'),
+   button('Новый черновик',()=>startEditor('create',null,null,null,{fresh:true}),'primary crew-wide'),...rows,
+   !rows.length?p('Нет сохранённых черновиков.'):null);
+ }
+ async function startEditor(mode,id=null,object=null,day=null,options={}){
   const here=ctx;if(offlineV31&&mode==='create'){if(!await ensureVault()||ctx?.id!==here?.id||ctx?.user!==here?.user)return;}
   if(offline()&&mode!=='create'){say('Редактирование подтверждённых записей доступно только с интернетом.');return;}
   if(v3&&company?.enabled===false){say('Сначала руководитель должен включить общий учёт 3.0.');return;}
   const report=id?pickReport(id):null;
   let draftOnAnotherObject=false;
-  if(mode==='create'){
+  if(mode==='create'&&offlineV31){
+   // An existing draft always takes precedence over defaults. Entry through
+   // another object/day starts a distinct draft, never retargets the old one.
+   const chosen=options.draftKey?drafts.find(d=>d.key===options.draftKey):options.fresh?null:drafts.find(d=>(!object||d.object===object)&&(!day||d.day===day));
+   if(options.draftKey&&!chosen){say('Черновик недоступен. Открой список заново.');return;}
+   if(chosen){
+    editor=JSON.parse(JSON.stringify(chosen));ensureDraftObjectIdentity(editor);
+   }else{
+    const remembered=localRead('last-object');
+    const obj=object??(draftStatus(remembered).kind==='active'?remembered:asArray(state.objects).find(o=>draftStatus(o.id).kind==='active')?.id)??'';
+    editor={mode,object:obj,day:day??localDay(),items:[{kind:'',quantity:1,unit:'шт.',rate:''}],people:[],note:'',key:crypto.randomUUID(),...(day?{fromHistory:true}:{})};
+    ensureDraftObjectIdentity(editor);
+   }
+  }else if(mode==='create'){
    if(day&&draft?.day!==day&&draft){
     say('Сначала заверши черновик во вкладке «Главная» → «Добавить работы». Его дата и содержимое не изменились.');
     return;
@@ -704,6 +768,11 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  }
  function persistDraft(){
   if(!ctx||editor?.mode!=='create')return Promise.resolve(true);
+  if(offlineV31){
+   ensureDraftObjectIdentity(editor);
+   draft=JSON.parse(JSON.stringify(editor));drafts=upsertDraft(drafts,draft);
+   return localWrite('drafts',drafts);
+  }
   draft=JSON.parse(JSON.stringify(editor));
   return localWrite('draft',draft);
  }
@@ -725,21 +794,32 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   const date=h('input',{type:'date',required:true,max:localDay(),value:e.day,oninput:ev=>{e.day=ev.target.value;persistDraft();}});
   const form=h('form',{'data-testid':'crew-report-form'});
   if(create){
-   const select=h('select',{required:true,'aria-label':'Объект',onchange:ev=>{e.object=ev.target.value;persistDraft();}},v3?h('option',{value:''},'Выбери или создай объект'):null,...asArray(state.objects).filter(o=>!o.archived_at||(e.sending&&o.id===e.object)).map(o=>h('option',{value:o.id},objectTitle(o))));
+   const status=offlineV31?draftStatus(e.object):null;
+   const bad=offlineV31&&e.object&&status.kind!=='active';
+   const activeObjects=asArray(state.objects).filter(o=>offlineV31?draftStatus(o.id).kind==='active':!o.archived_at||(e.sending&&o.id===e.object));
+   const select=h('select',{required:true,'aria-label':'Объект',onchange:ev=>{
+    if(offlineV31)rememberObject(e,ev.target.value);else e.object=ev.target.value;
+    persistDraft();if(offlineV31&&bad){paint();say('Объект выбран явно. Проверь данные перед отправкой.');}
+   }},v3?h('option',{value:''},'Выбери или создай объект'):null,
+    bad?h('option',{value:e.object},(e.objectName||status.source?.name||'Исходный объект')+' (недоступен)'):null,
+    ...activeObjects.map(o=>h('option',{value:o.id},objectTitle(o))));
    select.value=e.object;form.append(label('Объект',select));
+   if(bad&&!e.sending)form.append(h('section',{role:'alert',class:'crew-card crew-new'},p(objectWarning(e,status)),
+    status.kind==='merged'?button('Выбрать «'+status.target.name+'»',()=>{rememberObject(e,status.target.id);persistDraft();paint();say('Объект-преемник выбран явно. Проверь данные перед отправкой.');},'primary'):null));
+   if(offlineV31&&e.originalObject&&e.originalObject!==e.object)form.append(p('Исходный объект черновика: '+e.originalObjectName));
    if(v3&&!e.sending){
     const pending=pendingObject();
     if(pending?.plans?.length){
      form.append(h('div',{},p('Есть незавершённое создание объекта с планом.'),button('Завершить создание объекта',()=>switchView('objects'),'quiet')));
     }else{
      const name=h('input',{maxlength:'120',placeholder:'Название нового объекта',value:pending?.name??'',disabled:!!pending}),b=button(pending?'Повторить создание объекта':'Создать и выбрать',null);
-     const chooseExisting=async id=>{const identity=ctx;e.object=id;select.value=id;persistDraft();const synced=await refresh();if(editor!==e||ctx?.id!==identity.id||ctx?.user!==identity.user)return;if(synced===false||!pickObject(id)){say('Выбор записан в черновик. Данные не обновились; повтори после восстановления связи.');return;}paint();say('Существующий объект выбран.');};
+     const chooseExisting=async id=>{const identity=ctx;if(offlineV31)rememberObject(e,id);else e.object=id;select.value=id;persistDraft();const synced=await refresh();if(editor!==e||ctx?.id!==identity.id||ctx?.user!==identity.user)return;if(synced===false||!pickObject(id)){say('Выбор записан в черновик. Данные не обновились; повтори после восстановления связи.');return;}paint();say('Существующий объект выбран.');};
      const warning=objectNameWarning(name,chooseExisting);
      b.onclick=async()=>{if(!name.value.trim()||b.disabled)return;const identity=ctx;b.disabled=true;try{
       await warning.check();if(editor!==e)return;name.disabled=true;
       const id=await createObjectOnce(name.value.trim(),[]);
-      if(ctx?.id!==identity.id||ctx?.user!==identity.user||editor!==e)return;e.object=mergedTarget(id)??id;persistDraft();const synced=await refresh();
-      if(ctx?.id===identity.id&&ctx?.user===identity.user&&editor===e){if(synced===false||!pickObject(e.object)){say('Объект создан. Данные не обновились; черновик сохранён.');return;}paint();say('Объект создан и выбран.');}
+      if(ctx?.id!==identity.id||ctx?.user!==identity.user||editor!==e)return;if(offlineV31)rememberObject(e,id);else e.object=mergedTarget(id)??id;persistDraft();const synced=await refresh();
+      if(ctx?.id===identity.id&&ctx?.user===identity.user&&editor===e){if(synced===false||!pickObject(e.object)){say('Объект создан. Данные не обновились; черновик сохранён.');return;}if(offlineV31){const name=pickObject(e.object)?.name;if(name){e.objectName=name;if(e.originalObject===e.object)e.originalObjectName=name;persistDraft();}}paint();say('Объект создан и выбран.');}
      }catch(err){if(ctx?.id===identity.id&&ctx?.user===identity.user){const left=pendingObject();name.disabled=!!left;if(left)name.value=left.name;b.textContent=left?'Повторить создание объекта':'Создать и выбрать';say(errorText(err));}}finally{b.disabled=false;}};
      form.append(h('details',{open:pending?true:null},h('summary',{},'Нет объекта в списке?'),label('Название нового объекта',name),warning.box,b));
     }
@@ -882,7 +962,11 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   }
   const submitOnline=act(save,async()=>{
    const requestCtx=ctx;
-   if(offlineV31&&needsOnlineCheck){if(!await refresh()||ctx?.id!==requestCtx.id||ctx?.user!==requestCtx.user||!verifiedContext)throw Error('Не удалось подтвердить актуальный доступ и данные. Черновик не отправлен.');}
+   if(offlineV31&&(needsOnlineCheck||create&&!e.sending)){if(!await refresh()||ctx?.id!==requestCtx.id||ctx?.user!==requestCtx.user||!verifiedContext)throw Error('Не удалось подтвердить актуальный доступ и данные. Черновик не отправлен.');}
+   if(create&&offlineV31&&!e.sending){
+    const objectState=draftStatus(e.object);
+    if(objectState.kind!=='active'){await persistDraft();if(editor===e)paint();throw Error(objectWarning(e,objectState));}
+   }
    if(e.priceChange)throw Error('Сначала прими новые расценки или вернись к редактированию.');
    if(create&&v3&&!e.sending)for(const row of e.items)rateForRow(row);
    const items=normalize(e);
@@ -898,14 +982,21 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
      if(changed){e.sending=false;e.priceChange=changed;persistDraft();await refresh();if(editor===e&&ctx?.id===requestCtx.id&&ctx?.user===requestCtx.user)paint();throw Error('Расценки изменились. Работы не сохранены. Проверь новые суммы.');}
      if(v3&&err?.code==='22023'&&/confirm current company prices/i.test(String(err.message))){e.sending=false;persistDraft();await refresh();if(editor===e&&ctx?.id===requestCtx.id&&ctx?.user===requestCtx.user)paint();throw Error('Работы не сохранены. Проверь актуальную расценку и нажми «Сохранить работы» ещё раз.');}
      if(err?.code==='22023'&&/request key already used for different data/i.test(String(err.message))){e.sending=true;e.conflicted=true;persistDraft();lockForm(true);}
-     else if(err?.code&&err.code!=='57014'&&!String(err.code).startsWith('08')){e.sending=false;persistDraft();lockForm(false);}
+     else if(err?.code&&err.code!=='57014'&&!String(err.code).startsWith('08')){
+      if(offlineV31&&err.code==='42501'){
+       const refreshed=await refresh();
+       if(!refreshed||editor!==e||ctx?.id!==requestCtx.id||ctx?.user!==requestCtx.user){lockForm(true);throw err;}
+       e.sending=false;await persistDraft();const objectState=draftStatus(e.object);if(objectState.kind!=='active'){paint();throw Error(objectWarning(e,objectState));}
+       lockForm(false);
+      }else{e.sending=false;await persistDraft();lockForm(false);}
+     }
      else lockForm(true);
      throw err;
     }
     if(ctx?.id!==requestCtx.id||ctx?.user!==requestCtx.user)return;
     const remembered=rates();
     if(!v3)for(const i of items)if(i.rate_kopecks!=null)remembered[keyFor(i.kind,i.unit)]=i.rate_kopecks;
-    if(offlineV31){const savedVault=vault;await localWrite('rates',remembered);if(savedVault!==vault)return;await localWrite('people',e.people);if(savedVault!==vault)return;await localWrite('last-object',e.object);if(savedVault!==vault)return;if(!await localWrite('draft',null))throw Error('Сервер подтвердил сохранение, но черновик не очищен. Не создавай повторную запись; повтор отправит прежний ключ.');}else{write(storage('rates'),remembered);write(storage('people'),e.people);write(storage('last-object'),e.object);write(storage('draft'),null);}draft=null;
+    if(offlineV31){const savedVault=vault;await localWrite('rates',remembered);if(savedVault!==vault)return;await localWrite('people',e.people);if(savedVault!==vault)return;await localWrite('last-object',e.object);if(savedVault!==vault)return;if(!await removeDraft(e.key))throw Error('Сервер подтвердил сохранение, но черновик не очищен. Не создавай повторную запись; повтор отправит прежний ключ.');}else{write(storage('rates'),remembered);write(storage('people'),e.people);write(storage('last-object'),e.object);write(storage('draft'),null);draft=null;}
    }else if(proposal){
     await rpc('crew_propose_report',{p_report:e.id,p_version:e.version,p_items:items,p_note:e.note.trim(),p_key:e.key},ctx.user);
    }else await rpc('crew_update_report',{p_report:e.id,p_version:e.version,p_items:items,p_note:e.note.trim(),p_day:e.day},ctx.user);
@@ -921,9 +1012,10 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   if(offline()&&create&&!e.sending)save.textContent='Сохранить локальный черновик';
   return h('section',{},caption(proposal?'Предложить исправление':create?'Добавить работы':'Редактировать запись'),quoteReview,form,
    button(create?'Назад, сохранить черновик':'Отмена',()=>switchView(create?(e.fromHistory?'history':v3&&isLead()?'leader-home':'home'):'report',e.id),'quiet'),
+   create&&offlineV31?button('Все локальные черновики',()=>switchView('drafts'),'quiet'):null,
    create&&draft&&(!e.sending||e.conflicted)?button('Очистить черновик',async()=>{
     if(!window.confirm(e.conflicted?'Проверил историю и убедился, что черновик не нужен? Уже сохранённая запись останется без изменений.':'Очистить черновик? Уже сохранённые работы не изменятся.'))return;
-    if(!await localWrite('draft',null)){say('Не удалось очистить черновик.');return;}draft=null;editor=null;switchView(v3&&isLead()?'leader-home':'home');
+    if(!await removeDraft(e.key)){say('Не удалось очистить черновик.');return;}editor=null;switchView(v3&&isLead()?'leader-home':'home');
    },'quiet'):null);
  }
  const onFocus=()=>{if(ctx&&mount.closest('[hidden]')===null&&document.visibilityState!=='hidden'){paintSync();void refresh({quiet:true});}};
