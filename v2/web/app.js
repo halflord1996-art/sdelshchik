@@ -136,6 +136,7 @@ function paintAccess(){
  show('login',viewReady&&!actor&&loginRequested&&!recovery);
  show('workspace',viewReady&&!recovery&&(!!actor||local||joining));
  show('recovery',recovery);
+ if(offlineV31&&$('recovery-title'))$('recovery-title').textContent=originalCode&&recoveryFailure?'Подтверждение почты / восстановление пароля':'Восстановление пароля руководителя';
  show('recovery-check',recovery&&!!recoveryToken&&!recoveryVerified);
  show('recovery-form',recovery&&recoveryVerified&&!recoveryFailure);
  if(actor||local||joining)panel(currentPanel);
@@ -544,7 +545,7 @@ else{
   if(callbackError||recoveryFailure){recovery=true;recoveryFailure=true;recoveryVerified=false;msg(recoveryMessage({status:400}));}
   else if(originalCode&&(result?.error||new URLSearchParams(location.search).has('code'))){
    history.replaceState(history.state,'',scrubAuthCallback(location.href));recovery=true;recoveryFailure=true;recoveryVerified=false;
-   msg('Не удалось открыть ссылку подтверждения. Если это сброс пароля, запроси новое письмо; старые ссылки работают только в браузере, где запросили письмо.');
+   msg(offlineV31?'Не удалось открыть сессию по ссылке подтверждения. Если подтверждал почту в другом браузере, вернись ко входу и попробуй войти с паролем. Если это сброс пароля, запроси новое письмо: старые ссылки работают только в браузере, где запросили письмо.':'Не удалось открыть ссылку подтверждения. Если это сброс пароля, запроси новое письмо; старые ссылки работают только в браузере, где запросили письмо.');
   }else if(recoveryToken)msg('');
   await render(client);
  }).catch(()=>{authBoot=false;msg('Не удалось проверить вход. Проверь интернет и повтори.');});
