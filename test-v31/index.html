@@ -1,8 +1,8 @@
 <!doctype html><html lang="ru">
-<script type="module" crossorigin src="./assets/index-DIN_3ajL.js"></script>
+<script type="module" crossorigin src="./assets/index-BdZUp2bJ.js"></script>
 <link rel="modulepreload" crossorigin href="./assets/theme-BFfjvJWO.js">
 <link rel="modulepreload" crossorigin href="./assets/v3-leader-Csht1YNL.js">
-<link rel="modulepreload" crossorigin href="./assets/settings-jaT_mDix.js">
+<link rel="modulepreload" crossorigin href="./assets/settings-Wx2ts3Rv.js">
 <link rel="stylesheet" crossorigin href="./assets/theme-gRVXCTt6.css">
 <link rel="stylesheet" crossorigin href="./assets/settings-CLMkWB4m.css">
 <link rel="stylesheet" crossorigin href="./assets/index-DVJkTPZf.css">
@@ -286,11 +286,12 @@ async function restore(e){
     const archive=JSON.parse(await file.text());
     if(isLegacyPreview)normalizeLegacy(archive);
     if(!validData(archive)||storageBlocked)throw Error('Invalid archive');
-    if(!confirm('Добавить данные из копии? Текущие записи и расценки не будут заменены.'))return;
+    if(!confirm(isV31Test?'Добавить данные из копии? Текущие записи и заданные расценки не будут заменены. Пустые расценки можно заполнить из копии.':'Добавить данные из копии? Текущие записи и расценки не будут заменены.'))return;
     const records=mergeArchiveRows(data.records,archive.records.map(r=>({...r,job:r.job||door})));
     const payments=mergeArchiveRows(data.payments,archive.payments);
     const previous=data;
-    const appendRates=(current,incoming)=>[...current,...incoming.filter(r=>!current.some(c=>c[0]===r[0]&&(c[3]||'шт.')===(r[3]||'шт.')))];
+    const rateSame=(a,b)=>a[0]===b[0]&&(a[3]||'шт.')===(b[3]||'шт.');
+    const appendRates=(current,incoming)=>[...current.map(c=>{const r=isV31Test&&c[1]===null?incoming.find(i=>rateSame(c,i)&&typeof i[1]==='number'):null;return r?[c[0],r[1],...c.slice(2)]:c}),...incoming.filter(r=>!current.some(c=>rateSame(c,r)))];
     const rates=appendRates(data.rates,archive.rates);
     const jobs=Object.assign(Object.create(null),data.jobs);
     for(const [name,rs] of Object.entries(archive.jobs||{[door]:archive.rates}))jobs[name]=appendRates(jobs[name]||[],rs);
