@@ -69,8 +69,14 @@
       update.addEventListener('click',()=>{
         if(!navigator.onLine||(!changedElsewhere&&!registration.waiting))return;
         if(!confirm('Перед обновлением завершите или сохраните черновик. Обновить приложение сейчас?'))return;
-        if(changedElsewhere){location.reload();return;}
-        refreshing=true;update.disabled=true;registration.waiting.postMessage({type:'SDEL_ACTIVATE_UPDATE'});
+        // Another tab may have activated an earlier release while a newer
+        // worker is now waiting. Activate the actual waiting release first.
+        const waiting=registration.waiting;
+        if(waiting){
+          refreshing=true;update.disabled=true;
+          try{waiting.postMessage({type:'SDEL_ACTIVATE_UPDATE'});}
+          catch{refreshing=false;update.disabled=false;showUpdate();}
+        }else location.reload();
       });
       navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refreshing){refreshing=false;location.reload()}else if(hadController&&ready){changedElsewhere=true;update.textContent='Доступно обновление · обновить';showUpdate()}if(navigator.serviceWorker.controller)hadController=true;});
       addEventListener('online',()=>registration.update().catch(()=>{}));

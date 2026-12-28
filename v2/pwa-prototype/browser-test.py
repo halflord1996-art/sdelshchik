@@ -1,7 +1,7 @@
 """Run after building the isolated 3.1 prototype. Real HTTP and SW; no backend."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import http.server, functools, threading, os, shutil
+import http.server, functools, threading, os, shutil, time
 from playwright.sync_api import sync_playwright, expect
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -107,8 +107,34 @@ with TemporaryDirectory() as tmp:
         expect(p.locator('#rows .entry input[type=number]').nth(0)).to_have_value('8')
         expect(p.locator('#rows .entry input[type=number]').nth(1)).to_have_value('700')
         expect(before_update.locator('.pwa-update')).to_be_visible(timeout=20000)
-        before_update.close()
         print('PASS waiting update accepted; saved record and unfinished draft preserved, stale second tab offered reload')
+        # A *third* release may be waiting while the aged second tab still has
+        # changedElsewhere=true from the prior activation. One click must
+        # activate that real waiting worker rather than just reload the old page.
+        teamhtml=root/'test-v31'/'team.html'
+        teamhtml.write_text(teamhtml.read_text().replace('</title>','</title><meta name="qa-third-version" content="third">',1))
+        third='11111111111111111111'
+        sw.write_text(old_sw.replace(version,third))
+        p.evaluate('navigator.serviceWorker.getRegistration().then(r=>r.update()).then(()=>true)')
+        # Direct asynchronous state reads, not the Promise object returned
+        # by a wait predicate, avoid racing installation of the new cache.
+        deadline=time.monotonic()+45
+        while p.evaluate('navigator.serviceWorker.getRegistration().then(r=>r.waiting?.state)')!='installed' and time.monotonic()<deadline:
+            time.sleep(.2)
+        assert p.evaluate('navigator.serviceWorker.getRegistration().then(r=>r.waiting?.state)')=='installed'
+        before_update.on('dialog',lambda dialog:dialog.accept())
+        button(before_update,'Доступно обновление · обновить').click()
+        before_update.wait_for_selector('meta[name="qa-third-version"]',state='attached',timeout=30000)
+        deadline=time.monotonic()+20
+        while not p.evaluate('caches.keys().then(keys=>keys.length===1&&keys[0].endsWith("'+third+'"))') and time.monotonic()<deadline:
+            time.sleep(.2)
+        assert p.evaluate('caches.keys().then(keys=>keys.length===1&&keys[0].endsWith("'+third+'"))')
+        assert not before_update.evaluate('navigator.serviceWorker.getRegistration().then(r=>!!r.waiting)')
+        expect(p.locator('#site')).to_have_value('QA unsent draft update')
+        expect(p.locator('#rows .entry input[type=number]').nth(0)).to_have_value('8')
+        expect(p.locator('.pwa-update')).to_be_visible(timeout=15000)
+        before_update.close()
+        print('PASS actual waiting worker takes precedence in stale routine auth tab; third version active, old caches removed, unrelated unfinished draft remains')
         assert p.evaluate("!Object.values(localStorage).some(x=>x.includes('QA Offline')||x.includes('QA PWA'))")
         for path in ('preview','test-v3'):
             p.goto(base+'/'+path+'/')
