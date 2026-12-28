@@ -117,6 +117,16 @@ with TemporaryDirectory() as tmp:
         assert p.locator('.pwa-panel').count()==0
         assert p.evaluate("caches.keys().then(async keys=>(await Promise.all(keys.map(async k=>(await (await caches.open(k)).keys()).every(r=>!r.url.includes('?'))))).every(Boolean))")
         print('PASS normal query route receives no install prompt and is not cached')
+        # On routine team routes, update control is available but install prompt is not.
+        for route in ('team.html?open=lead','team.html?open=join','team.html?open=records'):
+            p.goto(base+'/test-v31/'+route)
+            assert p.locator('.pwa-update').count()==1,route
+            assert p.locator('.pwa-panel').count()==0,route
+        for route in ('team.html?open=lead&code=example','team.html?open=join&object=example','team.html#access_token=example'):
+            p.goto(base+'/test-v31/'+route)
+            assert p.locator('.pwa-update').count()==0,route
+            assert p.locator('.pwa-panel').count()==0,route
+        print('PASS routine auth pages retain update control; sensitive/deep links never receive update/install prompt')
         # Full cold company routes: a static informational screen rather than
         # cached financial data or a stale authenticated application.
         ctx.set_offline(True)
