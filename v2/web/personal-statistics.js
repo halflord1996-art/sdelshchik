@@ -5,4 +5,4 @@ window.sdelMountPersonalStatistics=(element,{records,recordAmount,getGoal,setGoa
  element.replaceChildren(mountStatistics({scope:'personal',rows:personalStatisticsRows(records,recordAmount),goal:getGoal(),setGoal,filter,back,unavailable}));
 };
 
-if(document.querySelector('meta[name="sdel-release"]')?.content==='test-v31')document.getElementById('openStatistics').hidden=false;
+if(['test-v31','production-v31'].includes(document.querySelector('meta[name="sdel-release"]')?.content))document.getElementById('openStatistics').hidden=false;

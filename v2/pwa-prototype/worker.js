@@ -1,7 +1,7 @@
 // The build script inserts the exact static asset list and version.
 const assets = __ASSETS__;
 const scope = new URL(self.registration.scope);
-const enabled = scope.pathname === '/test-v31/';
+const enabled = scope.pathname === __SCOPE__;
 const prefix = 'sdel-pwa:' + scope.href + ':';
 const name = prefix + '__VERSION__';
 const canonical = new URL('index.html', scope).href;

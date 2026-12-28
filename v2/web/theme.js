@@ -9,7 +9,7 @@ const names = new Set(THEMES.map(([id]) => id));
 
 export function appearanceKey(release, pathname = '') {
   if (release === 'test-v31' || /^\/test-v31(?:\/|$)/.test(pathname)) return 'sdelshchik-test-v31-theme';
-  if (release === 'production-v3') return 'sdelshchik-production-v3-theme';
+  if (['production-v3','production-v31'].includes(release)) return 'sdelshchik-production-v3-theme';
   if (release === 'test-v3' || /^\/test-v3(?:\/|$)/.test(pathname)) return 'sdelshchik-test-v3-theme';
   return null; // deliberately not enabled or read on the existing V2 pages
 }

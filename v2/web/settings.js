@@ -212,7 +212,7 @@ function team(main) {
   synchronize();
 }
 function init() {
-  if (document.querySelector('meta[name="sdel-release"]')?.content !== 'test-v31') return;
+  if (!['test-v31','production-v31'].includes(document.querySelector('meta[name="sdel-release"]')?.content)) return;
   const main = document.querySelector('main');
   if (!main) return;
   if ($('welcome')) { if(window.sdelPersonalSettings) personal(main); else addEventListener('sdel-personal-vault-ready',()=>personal(main),{once:true}); }

@@ -73,6 +73,45 @@ export async function readDraftCollection(vault){
  if(legacy)await vault.saveMany({drafts,draft:null});
  return drafts;
 }
+// Upgrade the authenticated user's own 3.0 plaintext slots. Preserve exact unresolved
+// request keys. A second read through AES-GCM verifies persisted ciphertext before any
+// plaintext cleanup. Other company/account keys are never enumerated or touched.
+export async function migratePlaintextCrewDraft({vault,storage,namespace,user,crew,passphrase,stillAuthorized}){
+ const key=type=>namespace+':crew:'+user+':'+crew+':'+type;
+ const types=['draft','object-create-pending','rates','people','last-object','statistics-goal'];
+ const raw=new Map();const changes={};
+ const drafts=await readDraftCollection(vault);
+ for(const type of types){
+  const original=storage.getItem(key(type));if(original===null)continue;
+  raw.set(type,original);let value;
+  try{value=JSON.parse(original);}catch{throw Error('Старый черновик не удалось прочитать. Исходные данные сохранены.');}
+  if(type==='draft'){
+   if(!value||typeof value.key!=='string'||!Array.isArray(value.items)||!Array.isArray(value.people))throw Error('Старый черновик повреждён. Исходные данные сохранены.');
+   const existing=drafts.find(d=>d.key===value.key);
+   if(existing&&JSON.stringify(existing)!==JSON.stringify(value))throw Error('Один черновик изменён в разных версиях. Исходные данные сохранены; не отправляйте его повторно.');
+   changes.drafts=existing?drafts:upsertDraft(drafts,value);
+  }else{
+   const existing=vault.read(type);
+   if(existing!==null&&JSON.stringify(existing)!==JSON.stringify(value))throw Error('Локальные данные изменены в другой версии. Закройте старые вкладки; исходные данные сохранены.');
+   changes[type]=value;
+  }
+ }
+ if(!raw.size)return drafts;
+ const check=()=>{
+  if(!stillAuthorized())throw Error('Доступ изменился. Исходный черновик сохранён.');
+  for(const [type,value] of raw)if(storage.getItem(key(type))!==value)throw Error('Старый черновик изменён в другой вкладке. Исходные данные сохранены.');
+ };
+ check();await vault.saveMany(changes);await vault.flush();check();
+ // Verify authenticated persisted bytes, not just the current in-memory values.
+ vault.lock();await vault.unlock(passphrase);check();
+ for(const [type,value] of Object.entries(changes))if(JSON.stringify(vault.read(type))!==JSON.stringify(value))throw Error('Не удалось проверить защищённую копию. Старые данные сохранены.');
+ check();for(const [type,value] of raw){
+  if(!stillAuthorized()||storage.getItem(key(type))!==value)throw Error('Старые данные изменены, копия сохранена.');
+  storage.removeItem(key(type));
+  if(storage.getItem(key(type))!==null)throw Error('Закройте старые вкладки. Защищённая копия сохранена.');
+ }
+ return readDraftCollection(vault);
+}
 export function upsertDraft(drafts,draft){
  if(!draft?.key)throw Error('Черновик без номера операции.');
  return [clone(draft),...drafts.filter(d=>d.key!==draft.key)];

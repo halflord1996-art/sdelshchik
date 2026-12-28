@@ -18,8 +18,8 @@ try{
 }catch(e){configError=e.message;}
 const {production,v3,url,key,callback,namespace,authStorageKey,turnstileSiteKey,guestPrefix=''}=config??{};
 const scopeKey=prefix=>guestPrefix+prefix;
-const personalVaultRequired=__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE==='test-v31';
-const offlineV31=__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE==='test-v31';
+const personalVaultRequired=['test-v31','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE);
+const offlineV31=['test-v31','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE);
 let actorExpiry=null, locallySignedOut=false;
 $('crew-release-label').textContent=production?(v3?'Компания':'Бригада'):v3?(offlineV31?'Тестовая версия 3.1 · Компания':'Тестовая версия 3.0 · Компания'):'Тестовая версия · Бригада';
 const query=new URLSearchParams(location.search);
@@ -422,7 +422,7 @@ else{
  $('open-dashboard').onclick=()=>openDashboard($('my-crews').value);
  $('return-dashboard').onclick=()=>openDashboard(selectedCrew??crewRows[0]?.crews.id);
  $('manage-companies').onclick=()=>{if(!v3||!actor||actor.is_anonymous)return;crewMode='lead';crewResult();panel('crew',true);};
- if(namespace?.startsWith('sdelshchik-test-v31:')){
+ if(offlineV31){
   window.addEventListener('sdel-settings-guest-name',event=>{
    if(!isGuest()||currentPanel!=='profile')return;
    const name=typeof event.detail?.name==='string'?event.detail.name.trim().slice(0,80):'';

@@ -1,4 +1,4 @@
-import { listProfiles, readLegacy, createProfile, unlockProfile } from './personal-vault-core.js';
+import { listProfiles, readLegacy, createProfile, unlockProfile, VAULT_PREFIX } from './personal-vault-core.js';
 import './personal-vault.css';
 
 const boot=document.getElementById('sdel-personal-vault-boot');
@@ -60,6 +60,7 @@ async function start(){
     try{
       const result=create?await createProfile(localStorage,name.value,pass,{migrate:migrate.checked}):{store:await unlockProfile(localStorage,select.value,pass)};
       activeStore=result.store;
+      if(!create&&readLegacy(localStorage).size){activeStore.lock();activeStore=null;status.textContent='Обнаружен прежний незашифрованный журнал. Закройте старые вкладки. Создайте отдельный профиль с переносом, чтобы сохранить эти данные; существующие защищённые профили не изменятся.';return;}
       if(result.cleanupNeeded){
         // Do not open personal records while legacy plaintext data remain.
         activeStore.lock();activeStore=null;
@@ -72,7 +73,7 @@ async function start(){
       gate.remove();main.hidden=false;
       const lock=document.createElement('button');lock.type='button';lock.id='vaultLock';lock.textContent='🔒 Заблокировать личный журнал';
       const header=main.querySelector('h1');header?.after(lock);
-      const signalKey='sdelshchik-test-v31:personal-session-signal';
+      const signalKey=VAULT_PREFIX+':personal-session-signal';
       const marker=crypto.randomUUID();
       const close=()=>{ main.hidden=true;for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();activeStore?.lock();delete window.__SDEL_PERSONAL_STORE__;location.reload() };
       try{localStorage.setItem(signalKey,marker)}catch{/* Ciphertext protects locked profiles; full storage may prevent the extra tab signal. */}

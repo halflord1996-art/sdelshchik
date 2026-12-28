@@ -1,7 +1,9 @@
 import { gcm } from '@noble/ciphers/aes.js';
 
-export const PERSONAL_PREFIX = 'sdelshchik-test-v31-personal';
-const SLOT_PREFIX = 'sdelshchik-test-v31:vault:';
+const PRODUCTION=typeof __SDEL_RUNTIME_CONFIG__!=='undefined' && __SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE==='production-v31';
+export const PERSONAL_PREFIX = PRODUCTION?'sdelshchik-preview-v2':'sdelshchik-test-v31-personal';
+export const VAULT_PREFIX = PRODUCTION?'sdelshchik-production-v31':'sdelshchik-test-v31';
+const SLOT_PREFIX = VAULT_PREFIX+':vault:';
 const VERSION = 1;
 const ITERATIONS = 600000;
 const utf8 = new TextEncoder();

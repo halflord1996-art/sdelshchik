@@ -1,7 +1,8 @@
 // Installed only on the isolated 3.1 test path. Never process authentication URLs.
 (() => {
-  const scope = '/test-v31/';
-  if (document.querySelector('meta[name="sdel-release"]')?.content !== 'test-v31'
+  const profile=document.querySelector('meta[name="sdel-release"]')?.content;
+  const scope=profile==='production-v31'?'/preview/':'/test-v31/';
+  if (!['test-v31','production-v31'].includes(profile)
       || ![scope, scope+'index.html', scope+'team.html'].includes(location.pathname)) return;
   const authRoute = !!(location.search || location.hash);
   const routineRecords = !location.hash && location.pathname === scope+'team.html'
@@ -10,7 +11,7 @@
   const personal = !location.pathname.endsWith('team.html');
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const cooldownKey = 'sdelshchik-test-v31:install-later';
+  const cooldownKey = 'sdelshchik-'+profile+':install-later';
   const interval = 7*24*60*60*1000;
   let deferred = null, dismissed = false, force = false;
   try { dismissed = Number(localStorage.getItem(cooldownKey)) > Date.now(); } catch {}

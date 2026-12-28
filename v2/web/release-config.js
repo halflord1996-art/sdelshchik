@@ -21,10 +21,10 @@ function validPublicKey(key, ref) {
 
 export function releaseConfig(env, href) {
  const profile=env.VITE_SDELSHCHIK_PROFILE?.trim()||'test';
- if(!['test','test-v3','test-v31','production','production-v3'].includes(profile))throw Error('Неизвестный профиль приложения.');
+ if(!['test','test-v3','test-v31','production','production-v3','production-v31'].includes(profile))throw Error('Неизвестный профиль приложения.');
  const prototype=profile==='test-v31';
- const v3=['test-v3','test-v31','production-v3'].includes(profile);
- const production=profile==='production'||profile==='production-v3';
+ const v3=['test-v3','test-v31','production-v3','production-v31'].includes(profile);
+ const production=['production','production-v3','production-v31'].includes(profile);
  // A 3.1 build copied to a mirror or opened from a different URL must never
  // ask Auth to deliver links to that arbitrary origin. Other releases are unchanged.
  const callback=production?PRODUCTION_SITE:prototype?TEST_V31_SITE:new URL('./',href).href;

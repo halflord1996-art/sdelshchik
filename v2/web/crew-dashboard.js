@@ -4,7 +4,7 @@ import {defaultRate,parseRate,priceText,publicKind} from './ledger.js';
 import {v3LeaderView,v3ObjectControls} from './v3-leader.js';
 import {actorLabel,objectLabel,objectMatches} from './company-labels.js';
 import {companyStatisticsRows,mountStatistics,newStatisticsFilter} from './statistics.js';
-import {makeOfflineVault,readDraftCollection,upsertDraft,draftObjectStatus} from './offline-draft.js';
+import {makeOfflineVault,readDraftCollection,migratePlaintextCrewDraft,upsertDraft,draftObjectStatus} from './offline-draft.js';
 
 const h=(tag,attrs={},...children)=>{
  const el=document.createElement(tag);
@@ -99,7 +99,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  const head=h('div',{class:'crew-head'}),syncStatus=h('p',{class:'crew-muted','data-testid':'crew-sync-status'});
  let quietRefreshes=0,pendingActions=0,lastSync=null,loading=false,syncProblem='',dirty=false,exporting=false;
  const objectFilters=new Map();
- const statisticsEnabled=()=>document.querySelector?.('meta[name="sdel-release"]')?.content==='test-v31';
+ const statisticsEnabled=()=>['test-v31','production-v31'].includes(document.querySelector?.('meta[name="sdel-release"]')?.content);
  let statisticsFilter=newStatisticsFilter();
  let drafts=[],vault=null,vaultDialog=null,vaultPending=0,vaultProblem='',needsOnlineCheck=false,verifiedContext=false;
  function retireVault(){const prior=vault;drafts=[];vault=null;vaultDialog?.close();vaultDialog=null;vaultPending=0;vaultProblem='';return prior?prior.flush().then(()=>true,()=>false).finally(()=>prior.lock()):Promise.resolve(true);}
@@ -126,12 +126,13 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    const status=p('','crew-muted');status.setAttribute('role','status');
    const second=existed?null:h('input',{type:'password',required:true,minlength:12,maxlength:256,autocomplete:'new-password','aria-label':'Повтори пароль локальных черновиков'});
    const go=h('button',{class:'primary crew-wide'},existed?'Открыть черновики':'Создать защищённое хранилище');
-   const form=h('form',{},caption(existed?'Открыть локальные черновики':'Защити локальные черновики'),p('Отдельный пароль (не пароль аккаунта) — от 12 символов. Он не отправляется на сервер и не сохраняется. Без него восстановить локальный черновик нельзя. Для отправки понадобится интернет.'),label('Пароль черновиков',field),second?label('Повтори пароль',second):null,status,go,button('Отмена',()=>vaultDialog?.close(),'quiet'));
+   const form=h('form',{},caption(existed?'Открыть локальные черновики':'Защити локальные черновики'),p('Отдельный пароль (не пароль аккаунта) — от 12 символов. Он не отправляется на сервер и не сохраняется. Без него восстановить локальный черновик нельзя. Для отправки понадобится интернет. При обновлении сначала закрой другие вкладки «Сдельщика»; предыдущие черновики этого аккаунта будут проверены и перенесены.'),label('Пароль черновиков',field),second?label('Повтори пароль',second):null,status,go,button('Отмена',()=>vaultDialog?.close(),'quiet'));
    const dialog=h('dialog',{'aria-label':'Локальные черновики'},form);let completed=false;vaultDialog=dialog;document.body.append(dialog);
    dialog.addEventListener('close',()=>{if(vaultDialog===dialog)vaultDialog=null;field.value='';if(second)second.value='';dialog.remove();if(!completed)active.lock();resolve(completed);},{once:true});
    form.onsubmit=async ev=>{ev.preventDefault();if(go.disabled)return;if(second&&field.value!==second.value){status.textContent='Пароли не совпадают.';return;}go.disabled=true;status.textContent='Проверяю локальную защиту…';
     const password=field.value;field.value='';if(second)second.value='';
-    try{await active.unlock(password);if(vaultDialog!==dialog||!ctx||ctx.id!==here.id||ctx.user!==here.user||!verifiedContext||expired()){active.lock();dialog.close();return;}const collection=await readDraftCollection(active);if(vaultDialog!==dialog||!ctx||ctx.id!==here.id||ctx.user!==here.user||!verifiedContext||expired()){active.lock();dialog.close();return;}vault=active;drafts=collection;draft=drafts[0]??null;completed=true;dialog.close();}
+    try{await active.unlock(password);if(vaultDialog!==dialog||!ctx||ctx.id!==here.id||ctx.user!==here.user||!verifiedContext||expired()){active.lock();dialog.close();return;}const stillAuthorized=()=>vaultDialog===dialog&&ctx?.id===here.id&&ctx?.user===here.user&&verifiedContext&&!expired();
+     const collection=namespace?.startsWith('sdelshchik-production-v2:')?await migratePlaintextCrewDraft({vault:active,storage:localStorage,namespace,user:here.user,crew:here.id,passphrase:password,stillAuthorized}):await readDraftCollection(active);if(vaultDialog!==dialog||!ctx||ctx.id!==here.id||ctx.user!==here.user||!verifiedContext||expired()){active.lock();dialog.close();return;}vault=active;drafts=collection;draft=drafts[0]??null;completed=true;dialog.close();}
     catch(e){status.textContent=e.message;go.disabled=false;field.focus();}
    };dialog.showModal();field.focus();
   });
@@ -212,7 +213,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  };
  function refreshChrome(){
   const bell=button('🔔'+(unread()?' '+unread():''),()=>switchView('notifications'),'crew-bell',{'aria-label':'Уведомления'+(unread()?': '+unread():'')});
-  head.replaceChildren(h('div',{},h('strong',{},ctx?.name??'Бригада'),p(isLead()?'Руководитель':'Мастер')),bell,button(namespace?.startsWith('sdelshchik-test-v31:')?'⚙ Настройки':'Профиль',back,'quiet',namespace?.startsWith('sdelshchik-test-v31:')?{'aria-label':'Настройки'}:{}));
+  head.replaceChildren(h('div',{},h('strong',{},ctx?.name??'Бригада'),p(isLead()?'Руководитель':'Мастер')),bell,button(offlineV31?'⚙ Настройки':'Профиль',back,'quiet',offlineV31?{'aria-label':'Настройки'}:{}));
   const sections=v3?(isLead()?[[ 'leader-home','Главная'],['objects','Объекты'],['crew','Мастера'],['catalog','Прайс'],['finance','Финансы']]:[['home','Главная'],['objects','Объекты'],['history','История'],['catalog','Прайс'],['finance','Финансы']]):[['home','Главная'],['objects','Объекты'],['history','История'],['crew','Бригада']];
   nav.className='crew-bottom'+(v3?' crew-bottom-v3':'');
   nav.replaceChildren(...sections.map(([key,title])=>button(title,()=>switchView(key),'',{'aria-current':(view===key||(key==='objects'&&view==='object'))?'page':'false'})));
