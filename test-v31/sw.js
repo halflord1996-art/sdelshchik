@@ -3,7 +3,7 @@ const assets = ["assets/captcha-D6yhZGIl.js","assets/feedback-CNknjGKP.js","asse
 const scope = new URL(self.registration.scope);
 const enabled = scope.pathname === "/test-v31/";
 const prefix = 'sdel-pwa:' + scope.href + ':';
-const name = prefix + 'f5d9c9463b07fe3703e2';
+const name = prefix + '43ced56f870c3a620107';
 const canonical = new URL('index.html', scope).href;
 const team = new URL('team.html', scope).href;
 const offlineCompany = new URL('offline-company.html', scope).href;
