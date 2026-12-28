@@ -5,8 +5,8 @@
   if (!['test-v31','production-v31'].includes(profile)
       || ![scope, scope+'index.html', scope+'team.html'].includes(location.pathname)) return;
   const authRoute = !!(location.search || location.hash);
-  const routineRecords = !location.hash && location.pathname === scope+'team.html'
-    && location.search === '?open=records';
+  const routineTeam = !location.hash && location.pathname === scope+'team.html'
+    && ['?open=records','?open=lead','?open=join'].includes(location.search);
   const safeManualRoute = !location.hash && [...new URLSearchParams(location.search).keys()].every(key=>key==='open');
   const personal = !location.pathname.endsWith('team.html');
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -14,6 +14,10 @@
   const cooldownKey = 'sdelshchik-'+profile+':install-later';
   const interval = 7*24*60*60*1000;
   let deferred = null, dismissed = false, force = false;
+  // A new browser starts without a controlling worker; its first activation is
+  // preparation, not an update. Only a page that has already been controlled
+  // may offer reload when another tab activates a newer controller.
+  let hadController=!!navigator.serviceWorker?.controller;
   try { dismissed = Number(localStorage.getItem(cooldownKey)) > Date.now(); } catch {}
   const main = document.querySelector('main');
   if (!main) return;
@@ -28,7 +32,7 @@
   panel.append(title,message,install,later);
   const update=document.createElement('button');update.type='button';update.className='pwa-update';update.hidden=true;update.textContent='Доступно обновление · обновить';
   if(!authRoute) host.prepend(status,panel,update);
-  else if(routineRecords) host.prepend(status,update);
+  else if(routineTeam) host.prepend(status,update);
   let ready=false,failed=false,refreshing=false,changedElsewhere=false;
   function updateStatus(){
     status.textContent = navigator.onLine
@@ -60,7 +64,7 @@
   addEventListener('online',updateStatus);addEventListener('offline',updateStatus);updateStatus();offer();
   if('serviceWorker'in navigator){
     navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(async registration=>{
-      const showUpdate=()=>{update.hidden=(!registration.waiting&&!changedElsewhere)||(authRoute&&!routineRecords)||!navigator.serviceWorker.controller};
+      const showUpdate=()=>{update.hidden=(!registration.waiting&&!changedElsewhere)||(authRoute&&!routineTeam)||!navigator.serviceWorker.controller};
       registration.addEventListener('updatefound',()=>registration.installing?.addEventListener('statechange',showUpdate));showUpdate();
       update.addEventListener('click',()=>{
         if(!navigator.onLine||(!changedElsewhere&&!registration.waiting))return;
@@ -68,7 +72,7 @@
         if(changedElsewhere){location.reload();return;}
         refreshing=true;update.disabled=true;registration.waiting.postMessage({type:'SDEL_ACTIVATE_UPDATE'});
       });
-      navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refreshing){refreshing=false;location.reload()}else if(ready){changedElsewhere=true;update.textContent='Доступно обновление · обновить';showUpdate()}});
+      navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refreshing){refreshing=false;location.reload()}else if(hadController&&ready){changedElsewhere=true;update.textContent='Доступно обновление · обновить';showUpdate()}if(navigator.serviceWorker.controller)hadController=true;});
       addEventListener('online',()=>registration.update().catch(()=>{}));
       await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Offline preparation timed out')),30000))]);ready=true;updateStatus();showUpdate();
     }).catch(()=>{failed=true;updateStatus()});
