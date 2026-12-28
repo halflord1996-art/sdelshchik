@@ -36,6 +36,7 @@ with TemporaryDirectory() as tmp:
         p.goto(base+'/test-v31/')
         p.wait_for_function('navigator.serviceWorker.controller !== null')
         expect(p.locator('.pwa-status')).to_contain_text('доступен без интернета')
+        expect(p.locator('.pwa-update')).to_be_hidden()
         assert p.evaluate("navigator.serviceWorker.getRegistration().then(r=>r.scope)") == base+'/test-v31/'
         cached=p.evaluate("caches.keys().then(async keys=>(await Promise.all(keys.map(async k=>(await (await caches.open(k)).keys()).map(r=>r.url)))).flat())")
         assert len(cached)>=10 and all(url.startswith(base+'/test-v31/') and '?' not in url and '#' not in url and 'feedback.html' not in url and 'former.html' not in url for url in cached)
@@ -81,7 +82,8 @@ with TemporaryDirectory() as tmp:
         p.locator('#rows .entry input[type=number]').nth(0).fill('8')
         p.locator('#rows .entry input[type=number]').nth(1).fill('700')
         before_update=ctx.new_page()
-        before_update.goto(base+'/test-v31/')
+        before_update.goto(base+'/test-v31/team.html?open=lead')
+        expect(before_update.locator('.pwa-update')).to_be_hidden()
         # Simulate the next built release with a changed cache version and page marker.
         html=root/'test-v31'/'index.html'
         sw=root/'test-v31'/'sw.js'

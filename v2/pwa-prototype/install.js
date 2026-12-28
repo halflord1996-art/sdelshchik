@@ -14,6 +14,10 @@
   const cooldownKey = 'sdelshchik-'+profile+':install-later';
   const interval = 7*24*60*60*1000;
   let deferred = null, dismissed = false, force = false;
+  // A new browser starts without a controlling worker; its first activation is
+  // preparation, not an update. Only a page that has already been controlled
+  // may offer reload when another tab activates a newer controller.
+  let hadController=!!navigator.serviceWorker?.controller;
   try { dismissed = Number(localStorage.getItem(cooldownKey)) > Date.now(); } catch {}
   const main = document.querySelector('main');
   if (!main) return;
@@ -68,7 +72,7 @@
         if(changedElsewhere){location.reload();return;}
         refreshing=true;update.disabled=true;registration.waiting.postMessage({type:'SDEL_ACTIVATE_UPDATE'});
       });
-      navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refreshing){refreshing=false;location.reload()}else if(ready){changedElsewhere=true;update.textContent='Доступно обновление · обновить';showUpdate()}});
+      navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refreshing){refreshing=false;location.reload()}else if(hadController&&ready){changedElsewhere=true;update.textContent='Доступно обновление · обновить';showUpdate()}if(navigator.serviceWorker.controller)hadController=true;});
       addEventListener('online',()=>registration.update().catch(()=>{}));
       await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Offline preparation timed out')),30000))]);ready=true;updateStatus();showUpdate();
     }).catch(()=>{failed=true;updateStatus()});
