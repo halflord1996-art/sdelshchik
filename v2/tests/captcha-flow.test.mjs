@@ -119,3 +119,18 @@ test('async Turnstile script is usable on load without calling ready', async () 
   globalThis.turnstile=previousWidget;
  }
 });
+
+test('provider rejection reports only a numeric error code and never authorizes a request',async()=>{
+ const {control,options,status,retry}=setup();
+ control.show(true);await Promise.resolve();
+ const widget=options[0];
+ widget.callback('initial-fixture');
+ widget['error-callback']('600010');
+ assert.match(status.textContent,/600010/);
+ assert.equal(retry.hidden,false);
+ await assert.rejects(control.withToken(()=>assert.fail()),/Пройди проверку/);
+ widget['error-callback']('<private value>');
+ assert.doesNotMatch(status.textContent,/private value/);
+ widget.callback('retried-fixture');
+ assert.equal(await control.withToken(async token=>token),'retried-fixture');
+});

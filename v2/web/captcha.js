@@ -14,7 +14,8 @@ export function loadTurnstile() {
    script.remove();
    reject(Error('Проверка безопасности не загрузилась.'));
   };
-  const timeout=setTimeout(fail,15000);
+  // Slow or high-latency networks need more time to fetch the provider script.
+  const timeout=setTimeout(fail,45000);
   script.onerror=fail;
   script.onload=()=>{
    const api=globalThis.turnstile;
@@ -55,7 +56,7 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
    api=next;
    widget=api.render(mount,{
     sitekey:siteKey,action,size:'flexible',language:'ru',
-    'response-field':false,'refresh-expired':'auto',
+    'response-field':false,'refresh-expired':'auto','refresh-timeout':'auto',retry:'auto',
     callback:value=>{
      if(ticket!==generation||!active||pending)return;
      if(typeof value==='string'&&value.trim()){token=value;receivedAt=clock();notice('Проверка пройдена.');}
@@ -65,9 +66,20 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
      if(ticket!==generation||!active)return;
      expire();notice('Проверка обновляется. Повтори действие после проверки.',true);
     },
-    'error-callback':()=>{
+    'error-callback':code=>{
      if(ticket!==generation||!active)return;
-     expire();notice('Проверка безопасности недоступна.',true);
+     expire();
+     const safeCode=/^[0-9]{6}$/.test(String(code))?String(code):'';
+     const detail=safeCode.startsWith('600')
+      ? 'Облачная проверка не подтверждена. При нестабильной связи дождись повторной проверки или обнови её.'
+      : 'Проверка безопасности недоступна. Попробуй обновить проверку.';
+     notice(detail+(safeCode?' (Код '+safeCode+')':''),true);
+     // Returning false preserves the provider's standard automatic retry.
+     return false;
+    },
+    'unsupported-callback':()=>{
+     if(ticket!==generation||!active)return;
+     expire();notice('Браузер не поддерживает проверку безопасности. Открой приложение в обновлённом браузере.',true);
     },
     'timeout-callback':()=>{
      if(ticket!==generation||!active)return;
