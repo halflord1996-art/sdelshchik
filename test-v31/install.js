@@ -33,10 +33,10 @@
   const update=document.createElement('button');update.type='button';update.className='pwa-update';update.hidden=true;update.textContent='Доступно обновление · обновить';
   if(!authRoute) host.prepend(status,panel,update);
   else if(routineTeam) host.prepend(status,update);
-  let ready=false,failed=false,refreshing=false,changedElsewhere=false;
+  let ready=false,failed=false,slow=false,refreshing=false,changedElsewhere=false;
   function updateStatus(){
     status.textContent = navigator.onLine
-      ? (ready ? (personal?'Личный учёт на этом устройстве доступен без интернета.':'Оболочка доступна без интернета. Для проверки доступа к бригаде нужна связь.') : failed?'Автономный запуск пока недоступен. Не закрывайте приложение без связи.':'Готовим приложение к работе без интернета…')
+      ? (ready ? (personal?'Личный учёт на этом устройстве доступен без интернета.':'Оболочка доступна без интернета. Для проверки доступа к бригаде нужна связь.') : failed?'Автономный запуск пока недоступен. Подготовка повторится при восстановлении связи.':slow?'Подготовка к автономному запуску занимает больше времени. Не закрывайте приложение без связи.':'Готовим приложение к работе без интернета…')
       : personal?'Нет интернета. Личный журнал сохраняется только на этом устройстве.':'Нет интернета. Серверные данные не обновляются.';
   }
   function offer(){
@@ -63,11 +63,41 @@
   });
   addEventListener('online',updateStatus);addEventListener('offline',updateStatus);updateStatus();offer();
   if('serviceWorker'in navigator){
-    navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(async registration=>{
-      const showUpdate=()=>{update.hidden=(!registration.waiting&&!changedElsewhere)||(authRoute&&!routineTeam)||!navigator.serviceWorker.controller};
-      registration.addEventListener('updatefound',()=>registration.installing?.addEventListener('statechange',showUpdate));showUpdate();
+    let registration=null,registering=false,observed=false;
+    const observeReady=()=>{
+      if(observed)return;
+      observed=true;
+      // A 30-second warning is not a terminal failure. Watch readiness even
+      // after the warning; an eventually activated worker must update the UI.
+      setTimeout(()=>{if(!ready&&!failed){slow=true;updateStatus()}},30000);
+      navigator.serviceWorker.ready.then(()=>{ready=true;failed=false;slow=false;updateStatus();showUpdate()}).catch(()=>{failed=true;updateStatus()});
+    };
+    const showUpdate=()=>{if(registration)update.hidden=(!registration.waiting&&!changedElsewhere)||(authRoute&&!routineTeam)||!navigator.serviceWorker.controller;};
+    const watchInstalling=()=>{
+      const worker=registration?.installing;
+      if(!worker)return;
+      worker.addEventListener('statechange',()=>{
+        if(worker.state==='redundant'&&!registration.active&&!registration.waiting){failed=true;updateStatus()}
+        showUpdate();
+      });
+    };
+    const register=async()=>{
+      if(registering)return;
+      registering=true;failed=false;slow=false;updateStatus();observeReady();
+      try{
+      const next=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+      if(registration!==next){
+      registration=next;
+      registration.addEventListener('updatefound',watchInstalling);
+      watchInstalling();showUpdate();
+      }
+      }catch{failed=true;updateStatus()}finally{registering=false}
+    };
+    // Listen once, before first registration, so even a fast activation or
+    // an initially offline registration cannot lose its readiness signal.
+
       update.addEventListener('click',()=>{
-        if(!navigator.onLine||(!changedElsewhere&&!registration.waiting))return;
+        if(!registration||!navigator.onLine||(!changedElsewhere&&!registration.waiting))return;
         if(!confirm('Перед обновлением завершите или сохраните черновик. Обновить приложение сейчас?'))return;
         // Another tab may have activated an earlier release while a newer
         // worker is now waiting. Activate the actual waiting release first.
@@ -79,8 +109,12 @@
         }else location.reload();
       });
       navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refreshing){refreshing=false;location.reload()}else if(hadController&&ready){changedElsewhere=true;update.textContent='Доступно обновление · обновить';showUpdate()}if(navigator.serviceWorker.controller)hadController=true;});
-      addEventListener('online',()=>registration.update().catch(()=>{}));
-      await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Offline preparation timed out')),30000))]);ready=true;updateStatus();showUpdate();
-    }).catch(()=>{failed=true;updateStatus()});
+      addEventListener('online',()=>{
+        if(!registration||!registration.active&&!registration.installing&&!registration.waiting)void register();
+        else registration.update().catch(()=>{});
+      });
+      // Initial registration will fail closed offline; retry when online.
+      if(navigator.onLine)void register();
+      else observeReady();
   }else{status.textContent='Этот браузер не поддерживает автономный запуск.'}
 })();
