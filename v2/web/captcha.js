@@ -31,8 +31,8 @@ export function loadTurnstile() {
 
 export function captchaControl({siteKey,required=false,root,mount,status,retry,action,load=loadTurnstile,clock=Date.now,schedule=setTimeout,cancel=clearTimeout}){
  const enabled=required||!!siteKey;
- let active=false, generation=0, api=null, widget=null, token=null, receivedAt=0, pending=false, watchdog=null;
- const notice=(message,canRetry=false)=>{status.textContent=message;retry.hidden=!canRetry;};
+ let active=false, generation=0, api=null, widget=null, token=null, receivedAt=0, pending=false, watchdog=null, noticeVersion=0;
+ const notice=(message,canRetry=false)=>{noticeVersion++;status.textContent=message;retry.hidden=!canRetry;};
  const expire=()=>{token=null;receivedAt=0;};
  // Some networks leave the rendered challenge waiting without delivering a
  // success/error callback. Offer a manual retry without cancelling a human
@@ -51,7 +51,7 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
  const reset=()=>{
   expire();
   if(!active||!api||widget==null)return;
-  notice('Проверка безопасности…');
+  notice(api.renderNotice??'Проверка безопасности…');
   watch();
   try{api.reset(widget);}catch{clearWatchdog();notice('Проверка безопасности недоступна.',true);}
  };
@@ -70,6 +70,7 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
    if(ticket!==generation||!active)return;
    api=next;
    watch();
+   const beforeRender=noticeVersion;
    widget=api.render(mount,{
     sitekey:siteKey,action,size:'flexible',language:'ru',
     'response-field':false,'refresh-expired':'auto','refresh-timeout':'auto',retry:'auto',
@@ -78,6 +79,14 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
      clearWatchdog();
      if(typeof value==='string'&&value.trim()){token=value;receivedAt=clock();notice('Проверка пройдена.');}
      else{expire();notice('Проверка не подтверждена.',true);}
+    },
+    'open-callback':()=>{
+     if(ticket!==generation||!active||pending||token)return;
+     notice('Заверши проверку в открывшемся окне.');watch();
+    },
+    'close-callback':()=>{
+     if(ticket!==generation||!active||pending||token)return;
+     notice(api?.renderNotice??'Проверка не завершена. Повтори действие.',true);watch();
     },
     'expired-callback':()=>{
      if(ticket!==generation||!active)return;
@@ -106,6 +115,9 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
     }
    });
    if(widget==null)throw Error('Виджет не создан');
+   // render() returning an id means the SDK accepted the widget, not that a
+   // challenge was solved. Never overwrite a synchronous success/error.
+   if(api.renderNotice&&beforeRender===noticeVersion)notice(api.renderNotice);
   }catch{
    if(ticket===generation&&active){expire();clearWatchdog();notice('Проверка не загрузилась. Проверь интернет или настройки блокировки содержимого.',true);}
   }

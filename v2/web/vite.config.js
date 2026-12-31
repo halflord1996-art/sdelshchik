@@ -1,6 +1,6 @@
 import {defineConfig,loadEnv} from 'vite';
 import {fileURLToPath} from 'node:url';
-import {releaseConfig} from './release-config.js';
+import {releaseConfig,captchaBuildEnv,PRODUCTION_SITE,TEST_V3_SITE,TEST_V31_SITE} from './release-config.js';
 
 const page=name=>fileURLToPath(new URL(name,import.meta.url));
 const root=page('.');
@@ -14,8 +14,9 @@ export default defineConfig(({mode})=>{
   ? {VITE_PRODUCTION_SUPABASE_URL:env.VITE_PRODUCTION_SUPABASE_URL,VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY}
   : {VITE_SUPABASE_URL:env.VITE_SUPABASE_URL,VITE_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY};
  const version=profile==='production-v31'?'3.1':'3.0';
- const selected={VITE_SDELSHCHIK_PROFILE:profile,VITE_TURNSTILE_SITE_KEY:env.VITE_TURNSTILE_SITE_KEY,VITE_HCAPTCHA_SITE_KEY:env.VITE_HCAPTCHA_SITE_KEY,...deploy};
- releaseConfig(selected,'https://sdelshchik.ru/preview/team.html');
+ const selected={VITE_SDELSHCHIK_PROFILE:profile,...captchaBuildEnv(env,profile),...deploy};
+ const canonical=profile==='test-v31'?TEST_V31_SITE:profile==='test-v3'?TEST_V3_SITE:PRODUCTION_SITE;
+ releaseConfig(selected,canonical+'team.html');
  return {base:'./',define:{__SDEL_RUNTIME_CONFIG__:JSON.stringify(selected)},
   plugins:[{name:'release-title',transformIndexHtml(html){if(['test-v3','test-v31'].includes(profile))return html
    .replace(/<title>[^<]*<\/title>/,'<title>Сдельщик '+(profile==='test-v31'?'3.1':'3.0')+' · Тест</title><meta name="sdel-release" content="'+profile+'">')

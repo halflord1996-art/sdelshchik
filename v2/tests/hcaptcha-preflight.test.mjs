@@ -13,7 +13,9 @@ test('isolated hCaptcha adapter translates callbacks, never forwards Turnstile o
  let time=0;
  const gate=captchaControl({siteKey:'fixture-not-a-real-site-key',required:true,root,mount,status,retry,action:'crew_auth',load:async()=>api,clock:()=>time});
  gate.show(true);await Promise.resolve();
- assert.deepEqual(Object.keys(opts).sort(),['callback','chalexpired-callback','error-callback','expired-callback','sitekey','size'].sort());
+ assert.match(status.textContent,/Я человек/);
+ assert.doesNotMatch(status.textContent,/пройдена/);
+ assert.deepEqual(Object.keys(opts).sort(),['callback','chalexpired-callback','error-callback','expired-callback','open-callback','close-callback','sitekey','size'].sort());
  await assert.rejects(gate.withToken(()=>assert.fail()),/Пройди проверку/);
  opts.callback('one');
  time=120000;

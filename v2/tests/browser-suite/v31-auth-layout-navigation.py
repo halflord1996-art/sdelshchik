@@ -1,28 +1,26 @@
 """Regression of widget layout and return path. The iframe is a dimension-only
 fixture (does NOT issue a token or test actual authentication).
-Usage: python v31-auth-layout-navigation.py BEFORE_BUILD AFTER_BUILD
+Usage: python v31-auth-layout-navigation.py [BEFORE_BUILD] AFTER_BUILD
 """
-import os, functools, http.server, sys, threading, tempfile, shutil
+import os, sys
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright, expect
 
-class Handler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self,*args): pass
-
-with tempfile.TemporaryDirectory() as tmp:
-    for name, path in zip(('before','after'),sys.argv[1:]):
-        shutil.copytree(path,Path(tmp)/name/'test-v31')
-    server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Handler,directory=tmp))
-    threading.Thread(target=server.serve_forever,daemon=True).start()
-    origin=f'http://127.0.0.1:{server.server_port}'
+origin='https://sdelshchik.ru'
+if __name__=='__main__':
+    names=('after',) if len(sys.argv)==2 else ('before','after')
+    paths=dict(zip(names,map(lambda p:Path(p).resolve(),sys.argv[1:])))
     with sync_playwright() as pw, pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_BIN','/usr/bin/chromium'),args=['--no-sandbox']) as browser:
-        for name in ('before','after'):
+        for name in names:
             for theme in ('green','light','dark','emerald'):
                 context=browser.new_context(viewport={'width':1366,'height':900},service_workers='block')
                 def route(r):
                     url=r.request.url
-                    if url.startswith(origin+'/'): return r.continue_()
+                    if url.startswith(origin+'/test-v31/'):
+                        path=(paths[name]/urlparse(url).path.removeprefix('/test-v31/')).resolve()
+                        if not path.is_relative_to(paths[name]) or not path.is_file():return r.fulfill(status=404,body='fixture missing')
+                        return r.fulfill(path=path,content_type={'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css'}.get(path.suffix,'application/octet-stream'))
                     if url.startswith('https://js.hcaptcha.com/1/api.js'):
                         cb=parse_qs(urlparse(url).query)['onload'][0]
                         # Layout only, no callback, no token, no server request.
@@ -31,7 +29,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     return r.abort()
                 context.route('**/*',route)
                 p=context.new_page()
-                p.goto(origin+'/'+name+'/test-v31/team.html?open=lead')
+                p.goto(origin+'/test-v31/team.html?open=lead')
                 frame=p.locator('iframe[title="dimension fixture"]')
                 expect(frame).to_be_visible(timeout=15000)
                 p.locator('html').evaluate('(el,t)=>el.setAttribute("data-sdel-theme",t)',theme)
@@ -48,4 +46,3 @@ with tempfile.TemporaryDirectory() as tmp:
                     assert '/team.html' in p.url,p.url
                 print(name,theme,'iframe right=',right,'personal route=',p.url.endswith('/index.html'),flush=True)
                 context.close()
-    server.shutdown()

@@ -1,20 +1,23 @@
-#sdel-personal-gate{box-sizing:border-box;width:min(100%,520px);margin:1rem auto;padding:1rem;overflow-wrap:anywhere}
-#sdel-personal-gate h1{font-size:1.55rem}
-#sdel-personal-gate label{display:block;margin:.75rem 0 .4rem}
-#sdel-personal-gate input:not([type=checkbox]),#sdel-personal-gate select,#sdel-personal-gate button{display:block;width:100%;margin-top:.3rem;box-sizing:border-box}
+/* Compact protected first-use form. Never trade away tap targets, input text
+   readability or the visible recovery warning to fit a particular viewport. */
+#sdel-personal-gate{box-sizing:border-box;width:min(calc(100% - 8px),520px);margin:3px auto;padding:8px;overflow-wrap:anywhere}
+#sdel-personal-gate h1{font-size:1.45rem;line-height:1.15;margin:0}
+#sdel-personal-gate label{display:block;margin:4px 0 0;font-size:.875rem;line-height:1.2}
+#sdel-personal-gate input:not([type=checkbox]),#sdel-personal-gate select,#sdel-personal-gate button{display:block;width:100%;min-width:0;min-height:44px;margin:2px 0 0;box-sizing:border-box;font-size:1rem;line-height:1.2;padding:7px 9px}
 #sdel-personal-gate [hidden],main[hidden]{display:none!important}
-#sdel-personal-gate .vault-consent{display:flex;align-items:flex-start;gap:.55rem}
+#sdel-personal-gate .vault-consent{display:flex;align-items:flex-start;gap:.55rem;line-height:1.35}
 #sdel-personal-gate .vault-consent input{flex:0 0 auto;margin-top:.25rem}
-#sdel-personal-gate button{margin-top:1rem}
+#sdel-personal-gate button{margin-top:7px}
 #vaultLock{font-size:.875rem;min-height:44px}
 
-.vault-intro {line-height:1.5;margin:10px 0 14px}
-.vault-company-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px 0 14px}
-.vault-company-links a{display:flex;align-items:center;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--theme-border,#c8d8ca);border-radius:10px;color:var(--theme-link,#245e3c);background:var(--theme-field,#f1f5f1);font-weight:650;overflow-wrap:anywhere;text-decoration:none}
-.vault-company-links a:last-child{grid-column:1/-1;padding-inline:0;border:0;background:none;text-decoration:underline;font-size:.9rem}
-#sdel-personal-gate form{padding-top:12px;border-top:1px solid var(--theme-border,#c8d8ca)}
-#sdel-personal-gate h2{font-size:1.15rem;margin:0}
-.vault-privacy{margin:8px 0;color:var(--theme-muted,#52665a)}
-.vault-password-warning{padding:10px;border:1px solid var(--theme-border,#c8d8ca);border-radius:10px;color:var(--theme-warning,#925400);line-height:1.45}
-
-.vault-browser-note{font-size:.875rem;line-height:1.45;color:var(--theme-muted,#52665a);margin:0 0 12px}
+.vault-intro{margin:4px 0 6px;font-size:.875rem;line-height:1.3}
+.vault-intro strong{font-size:1rem}
+.vault-company-links{display:grid;grid-template-columns:.95fr 1.15fr .9fr;gap:4px;margin:4px 0 6px}
+.vault-company-links a{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:44px;min-height:44px;padding:4px;border:1px solid var(--theme-border,#c8d8ca);border-radius:8px;color:var(--theme-link,#245e3c);background:var(--theme-field,#f1f5f1);font-weight:650;font-size:.875rem;line-height:1.15;text-align:center;overflow-wrap:anywhere;text-decoration:none}
+#sdel-personal-gate form{padding-top:5px;border-top:1px solid var(--theme-border,#c8d8ca)}
+#sdel-personal-gate h2{font-size:1.05rem;line-height:1.2;margin:0}
+.vault-message{margin:0;overflow-wrap:anywhere}
+.vault-message:not(:empty){margin:5px 0;color:var(--theme-text,#14231b)}
+.vault-privacy{margin:3px 0 4px;color:var(--theme-muted,#52665a);font-size:.875rem;line-height:1.3}
+.vault-password-warning{margin:6px 0 0;padding:6px 8px;border:1px solid var(--theme-border,#c8d8ca);border-radius:8px;color:var(--theme-warning,#925400);font-size:.875rem;line-height:1.25}
+.vault-browser-note{font-size:.875rem;line-height:1.25;color:var(--theme-muted,#52665a);margin:0 0 4px}

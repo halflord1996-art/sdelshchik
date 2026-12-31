@@ -1,12 +1,13 @@
-// Experimental alternative for an isolated authorization preflight.
-// Explicit test-only configuration; never a provider fallback.
+// Explicit provider adapter. Release configuration chooses one provider;
+// never silently fall back from a rejected or unavailable challenge.
 const API_URL='https://js.hcaptcha.com/1/api.js';
-let loading, sequence=0;
+let loading, loadedAdapter, sequence=0;
 export function adaptHCaptcha(api){
  if(typeof api?.render!=='function'||typeof api.reset!=='function'||typeof api.remove!=='function')
   throw Error('Проверка безопасности не загрузилась.');
  return {
   maxTokenAgeMs:120000,
+  renderNotice:'Для продолжения отметь «Я человек» в проверке безопасности. Если флажок ещё не появился, подожди.',
   render(mount,options){
    // Do not forward Cloudflare-specific options to hCaptcha.
    return api.render(mount,{
@@ -16,6 +17,8 @@ export function adaptHCaptcha(api){
     callback:options.callback,
     'expired-callback':options['expired-callback'],
     'chalexpired-callback':options['timeout-callback'],
+    'open-callback':options['open-callback'],
+    'close-callback':options['close-callback'],
     'error-callback':options['error-callback']
    });
   },
@@ -24,7 +27,7 @@ export function adaptHCaptcha(api){
  };
 }
 export function loadHCaptcha(){
- if(globalThis.hcaptcha?.render)return Promise.resolve().then(()=>adaptHCaptcha(globalThis.hcaptcha));
+ if(loadedAdapter)return Promise.resolve(loadedAdapter);
  if(loading)return loading;
  loading=new Promise((resolve,reject)=>{
   const script=document.createElement('script');
@@ -33,6 +36,7 @@ export function loadHCaptcha(){
   url.searchParams.set('render','explicit');
   url.searchParams.set('onload',callback);
   url.searchParams.set('hl','ru');
+  url.searchParams.set('recaptchacompat','off');
   script.src=url.href;
   script.async=true;
   let done=false;
@@ -47,7 +51,7 @@ export function loadHCaptcha(){
    if(done)return;
    try{
     const api=adaptHCaptcha(globalThis.hcaptcha);
-    done=true;cleanup();resolve(api);
+    done=true;cleanup();loadedAdapter=api;resolve(api);
    }catch{fail();}
   };
   script.onerror=fail;
