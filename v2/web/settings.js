@@ -23,6 +23,14 @@ function makeGear(run) {
   return button('⚙', run, { class: 'sdel-settings-gear', id: 'sdel-settings-open',
     'aria-label': 'Настройки', title: 'Настройки' });
 }
+function placeGear(heading, gear) {
+  if (!heading) return;
+  // Normal layout reserves the gear's actual width: no absolute-positioned
+  // overlay or magic padding, even with wrapped headings and larger text.
+  const row = element('div', '', {class: 'sdel-settings-heading'});
+  heading.before(row);
+  row.append(heading, gear);
+}
 function makeDialog() {
   const dialog = element('dialog', '', { class: 'sdel-settings-dialog', id: 'sdel-settings-dialog', 'aria-labelledby': 'sdel-settings-title' });
   const bar = element('div', '', { class: 'sdel-settings-bar' });
@@ -54,7 +62,7 @@ function installGroup(onBeforeInstall) {
   sync();
   matchMedia('(display-mode: standalone)').addEventListener?.('change', sync);
   window.addEventListener('appinstalled', sync);
-  return group('Установка приложения', prompt, element('p', 'Перед установкой сохрани копию личного журнала и ссылку восстановления мастера, если она есть. Данные вкладки браузера и установленного приложения на iPhone могут храниться отдельно.'));
+  return group('Установка приложения', prompt, element('p', 'Перед установкой или переходом из Telegram/ВКонтакте в Safari/Chrome сохрани копию личного журнала JSON и ссылку восстановления мастера, если она есть. Данные встроенного браузера, обычного браузера и установленного приложения могут храниться отдельно: не удаляй старые данные до проверки новой копии.'));
 }
 function infoGroup(path) {
   // Rendering text as textContent prevents accidental interpretation of user data.
@@ -96,7 +104,10 @@ function personal(main) {
   const close = () => dialog.open && dialog.close();
   const open = () => { profile.sync(); dialog.showModal(); };
   main.classList.add('sdel-settings-personal');
-  main.querySelector(':scope > h1').after(makeGear(open));
+  placeGear(main.querySelector(':scope > h1'), makeGear(open));
+  const subtitle = main.querySelector(':scope > small');
+  const lock = $('vaultLock');
+  if (subtitle && lock) subtitle.after(lock);
   const companies = group('Компании и бригады',
      link('Открыть корпоративный журнал', './team.html?open=records'),
      link('Подключиться по приглашению', './team.html?open=join'),
@@ -130,7 +141,7 @@ function team(main) {
   const gear = makeGear(() => { if (!dialog.open) dialog.showModal(); });
   const header = main.querySelector(':scope > header');
   header?.classList.add('sdel-settings-team');
-  header?.append(gear);
+  placeGear(header?.querySelector('h1'), gear);
   const goProfile = $('go-profile');
   if (goProfile) {
     goProfile.textContent = '⚙ Настройки';

@@ -8,4 +8,13 @@
 #sdel-personal-gate button{margin-top:1rem}
 #vaultLock{font-size:.875rem;min-height:44px}
 
-.vault-company-links{display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0}.vault-company-links a{font-weight:600;overflow-wrap:anywhere}
+.vault-intro {line-height:1.5;margin:10px 0 14px}
+.vault-company-links{display:grid;gap:8px;margin:12px 0 20px}
+.vault-company-links a{display:flex;align-items:center;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--theme-border,#c8d8ca);border-radius:10px;color:var(--theme-link,#245e3c);background:var(--theme-field,#f1f5f1);font-weight:650;overflow-wrap:anywhere;text-decoration:none}
+.vault-company-links a:last-child{padding-inline:0;border:0;background:none;text-decoration:underline;font-size:.9rem}
+#sdel-personal-gate form{padding-top:16px;border-top:1px solid var(--theme-border,#c8d8ca)}
+#sdel-personal-gate h2{font-size:1.15rem;margin:0}
+.vault-privacy{margin:8px 0;color:var(--theme-muted,#52665a)}
+.vault-password-warning{padding:10px;border:1px solid var(--theme-border,#c8d8ca);border-radius:10px;color:var(--theme-warning,#925400);line-height:1.45}
+
+.vault-browser-note{font-size:.875rem;line-height:1.45;color:var(--theme-muted,#52665a);margin:0 0 12px}

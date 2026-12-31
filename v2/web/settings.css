@@ -1,12 +1,18 @@
 /* V3.1 settings; no global overrides to the existing journal or company views. */
-.sdel-settings-personal {position:relative}
-.sdel-settings-personal > h1 {padding-right:104px}
-.sdel-settings-team {position:relative}
-.sdel-settings-team h1 {padding-right:80px}
+.sdel-settings-heading {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px}
+.sdel-settings-heading h1 {padding:0;min-width:0;overflow-wrap:break-word}
+.sdel-settings-personal > small {display:block}
+.sdel-settings-personal > #vaultLock {display:block;margin:8px 0 0;max-width:100%}
 .sdel-settings-gear {
-  position:absolute; top:18px; right:16px; margin:0; min-width:48px; min-height:44px;
+  position:static; margin:0; min-width:48px; min-height:44px; padding:0 8px;
   color:var(--theme-text,#14231b); background:var(--theme-field,#f1f5f1); font-size:1.6rem;
   border:1px solid var(--theme-border,#8ca396)
+}
+/* Keep full navigation words and 44px touch targets, even at 320px. */
+.sdel-settings-personal > nav {gap:2px;padding-inline:6px;overflow-x:auto}
+.sdel-settings-personal > nav button {
+  flex:1 0 auto;min-width:44px;min-height:44px;padding-inline:2px;
+  white-space:nowrap;overflow-wrap:normal;word-break:normal
 }
 .sdel-settings-dialog {
   box-sizing:border-box; width:min(calc(100vw - 24px),560px); max-width:100%;
@@ -35,6 +41,5 @@
 @media (max-width:420px) {
   .sdel-settings-dialog {width:calc(100vw - 16px); max-height:calc(100dvh - 16px);padding:12px}
   .sdel-settings-bar {top:-12px}
-  .sdel-settings-personal > h1 {font-size:clamp(20px,6vw,28px);padding-right:56px}
-  .sdel-settings-team h1 {font-size:clamp(20px,6vw,28px);padding-right:60px}
+  .sdel-settings-heading h1 {font-size:clamp(20px,6vw,28px)}
 }
