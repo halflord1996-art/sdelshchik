@@ -14,26 +14,39 @@ async function start(){
   gate.setAttribute('aria-label','Личные данные');
   document.body.prepend(gate);
   main.hidden=true;
-  const h=document.createElement('h1');h.textContent='Личный Сдельщик';
-  const desc=document.createElement('p');desc.textContent='Журнал хранится только на этом устройстве. Локальный пароль защищает записи и черновики от доступа через другой профиль на том же устройстве. Пароль не нужен для входа в компанию.';
+  const h=document.createElement('h1');h.textContent='Сдельщик';
+  const desc=document.createElement('p');desc.className='vault-intro';
+  const headline=document.createElement('strong');headline.textContent='Выполнил работу — сразу узнал, сколько заработал.';
+  desc.append(headline,document.createElement('br'),document.createTextNode('Для мастеров и бригад: записывай работы, устанавливай расценки и следи за выплатами и долгом. Личный журнал работает без интернета после загрузки приложения.'));
   const link=document.createElement('a');link.href='./team.html?open=records';link.textContent='Перейти в журнал бригады';
-  const join=document.createElement('a');join.href='./team.html?open=join';join.textContent='Подключиться к компании';
-  const lead=document.createElement('a');lead.href='./team.html?open=lead';lead.textContent='Войти руководителем';
-  const links=document.createElement('div');links.className='vault-company-links';links.append(link,join,lead);
-  gate.append(h,desc,links);
+  const join=document.createElement('a');join.href='./team.html?open=join';join.textContent='Подключаюсь к бригаде';
+  const lead=document.createElement('a');lead.href='./team.html?open=lead';lead.textContent='Руководитель бригады';
+  const links=document.createElement('div');links.className='vault-company-links';links.append(join,lead,link);
+  const browserNote=document.createElement('p');browserNote.className='vault-browser-note';
+  browserNote.textContent='Из Telegram или ВКонтакте? До начала работы открой ссылку в Safari или Chrome через меню браузера. Если уже есть записи, сначала сохрани копию JSON и ссылку восстановления мастера (если есть): в разных браузерах данные могут храниться отдельно.';
+  gate.append(h,desc,browserNote,links);
   const form=document.createElement('form');gate.append(form);
+  const personalTitle=document.createElement('h2');personalTitle.textContent='Работаю самостоятельно';
+  const privacy=document.createElement('p');privacy.className='vault-privacy';
+  privacy.textContent='Для личного учёта не нужна компания. Журнал хранится только на этом устройстве; локальный пароль защищает работы и черновики.';
+  form.append(personalTitle,privacy);
   const status=document.createElement('p');status.setAttribute('aria-live','polite');form.append(status);
   const select=document.createElement('select');select.id='vaultProfile';
   const label=document.createElement('label');label.textContent='Личный профиль';label.htmlFor=select.id;form.append(label,select);
-  const newLabel=document.createElement('label');newLabel.textContent='Название профиля (видно на этом устройстве)';
-  const name=document.createElement('input');name.id='vaultName';name.maxLength=60;newLabel.append(name);form.append(newLabel);
+  const newLabel=document.createElement('label');newLabel.textContent='Имя мастера (видно в списке профилей на этом устройстве)';
+  const name=document.createElement('input');name.id='vaultName';name.maxLength=60;name.autocomplete='given-name';newLabel.append(name);form.append(newLabel);
   const passwordLabel=document.createElement('label');passwordLabel.textContent='Локальный пароль (от 12 символов)';
   const password=document.createElement('input');password.id='vaultPassword';password.type='password';password.minLength=12;password.maxLength=256;password.required=true;passwordLabel.append(password);form.append(passwordLabel);
   const repeatLabel=document.createElement('label');repeatLabel.textContent='Повторите пароль';const repeat=document.createElement('input');repeat.id='vaultRepeat';repeat.type='password';repeat.minLength=12;repeat.maxLength=256;repeatLabel.append(repeat);form.append(repeatLabel);
   const migrateLabel=document.createElement('label');migrateLabel.className='vault-consent';
   const migrate=document.createElement('input');migrate.id='vaultMigrate';migrate.type='checkbox';migrateLabel.append(migrate,document.createTextNode('Это мой прежний локальный журнал. Перенести все найденные записи и черновики в защищённый профиль.'));form.append(migrateLabel);
+  const hint=document.createElement('p');hint.className='vault-password-warning';hint.id='vaultPasswordHint';
+  const warning=document.createElement('strong');warning.textContent='Если забыть пароль, локальные данные восстановить невозможно.';
+  hint.append(warning,document.createElement('br'),document.createTextNode('Запиши его и после входа сохраняй резервную копию JSON отдельно.'));
+  password.setAttribute('aria-describedby',hint.id);
+  repeat.setAttribute('aria-describedby',hint.id);
+  form.append(hint);
   const submit=document.createElement('button');submit.type='submit';submit.id='vaultSubmit';form.append(submit);
-  const hint=document.createElement('p');hint.textContent='Запишите пароль. Если его забыть, локальные данные восстановить невозможно; после входа делайте обычный экспорт JSON и храните файл отдельно.';gate.append(hint);
   const {profiles,damaged}=listProfiles(localStorage);
   for(const p of profiles){const option=document.createElement('option');option.value=p.id;option.textContent=p.label;select.append(option)}
   const add=document.createElement('option');add.value='';add.textContent='Создать новый профиль';select.append(add);
@@ -54,6 +67,7 @@ async function start(){
   form.addEventListener('submit',async e=>{
     e.preventDefault();if(submit.disabled)return;
     const create=!select.value,pass= password.value;
+    const profileLabel=create?name.value.trim():profiles.find(p=>p.id===select.value)?.label;
     if(create&&pass!==repeat.value){status.textContent='Пароли не совпадают.';return}
     if(create&&legacy&&!migrate.checked){status.textContent='Подтвердите перенос только если прежний журнал принадлежит вам.';return}
     submit.disabled=true;status.textContent='Открываем защищённый журнал…';
@@ -89,6 +103,10 @@ async function start(){
       let timer;function touch(){clearTimeout(timer);timer=setTimeout(close,10*60*1000)}
       for(const name of ['pointerdown','keydown','input'])addEventListener(name,touch,{passive:true});
       touch();
+      // Give the existing welcome field the authenticated profile label, not a second
+      // required entry. Existing/migrated journal data still take precedence in the boot script.
+      const firstName=main.querySelector('#firstName');
+      if(firstName&&profileLabel)firstName.value=profileLabel;
       const script=document.createElement('script');script.textContent=boot.textContent;boot.remove();document.body.append(script);
       dispatchEvent(new Event('sdel-personal-vault-ready'));
     }catch{password.value=repeat.value='';status.textContent='Не удалось открыть журнал. Проверьте пароль и свободное место. Сохранённые данные не изменены.'}
