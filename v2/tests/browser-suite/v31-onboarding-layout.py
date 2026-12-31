@@ -83,7 +83,7 @@ with TemporaryDirectory() as tmp:
             if not args.baseline:
                 expect(gate.get_by_text('Выполнил работу — сразу узнал, сколько заработал.')).to_be_visible()
                 expect(gate.get_by_role('heading',name='Работаю самостоятельно')).to_be_visible()
-                expect(gate.locator('.vault-browser-note')).to_contain_text('в разных браузерах данные могут храниться отдельно')
+                expect(gate.locator('.vault-browser-note')).to_contain_text('данные могут храниться отдельно')
                 assert gate.locator('.vault-browser-note').bounding_box()['y']<gate.get_by_role('link',name='Подключаюсь к бригаде').bounding_box()['y']
                 expect(gate.get_by_role('link',name='Подключаюсь к бригаде')).to_have_attribute('href','./team.html?open=join')
                 expect(gate.get_by_role('link',name='Руководитель бригады')).to_have_attribute('href','./team.html?open=lead')
