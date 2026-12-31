@@ -173,3 +173,40 @@ test('network error and 300031 are actionable, still fail closed, and successful
  assert.equal(await control.withToken(async token=>token),'fresh-fixture');
  control.show(false);
 });
+
+test('default provider leaves the loading message as soon as render creates the widget, without granting a token',async()=>{
+ const {control,options,status,retry}=setup();
+ control.show(true);
+ assert.equal(status.textContent,'Загружаю проверку безопасности…');
+ await Promise.resolve();
+ assert.match(status.textContent,/Дождись завершения проверки/);
+ assert.doesNotMatch(status.textContent,/Загружаю|пройдена/);
+ assert.equal(retry.hidden,true);
+ await assert.rejects(control.withToken(()=>assert.fail()),/Пройди проверку/);
+ options[0].callback('fixture-only');
+ assert.equal(status.textContent,'Проверка пройдена.');
+ assert.equal(await control.withToken(async token=>token),'fixture-only');
+ assert.match(status.textContent,/Дождись завершения проверки/);
+ await assert.rejects(control.withToken(()=>assert.fail()),/Пройди проверку/);
+ control.show(false);
+});
+
+test('synchronous render callbacks preserve accurate success and error notices',async()=>{
+ for(const event of ['callback','error-callback']){
+  const root={},mount={},status={},retry={};
+  const gate=captchaControl({siteKey:'fixture-only',required:true,root,mount,status,retry,
+   load:async()=>({
+    render(_,options){options[event](event==='callback'?'fixture-only':'network-error');return 1;},
+    remove(){},reset(){}
+   })});
+  gate.show(true);await Promise.resolve();
+  if(event==='callback'){
+   assert.equal(status.textContent,'Проверка пройдена.');
+  }else{
+   assert.match(status.textContent,/по сети/);
+   assert.equal(retry.hidden,false);
+   await assert.rejects(gate.withToken(()=>assert.fail()),/Пройди проверку/);
+  }
+  gate.show(false);
+ }
+});

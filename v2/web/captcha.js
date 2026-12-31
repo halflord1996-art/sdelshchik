@@ -34,6 +34,9 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
  let active=false, generation=0, api=null, widget=null, token=null, receivedAt=0, pending=false, watchdog=null, noticeVersion=0;
  const notice=(message,canRetry=false)=>{noticeVersion++;status.textContent=message;retry.hidden=!canRetry;};
  const expire=()=>{token=null;receivedAt=0;};
+ // Rendering an SDK widget is not proof that the network challenge is loaded
+ // or solved. Give useful instructions rather than leaving «Загружаю…».
+ const waitingNotice=()=>api?.renderNotice??'Дождись завершения проверки. Если виджет попросит, выполни её.';
  // Some networks leave the rendered challenge waiting without delivering a
  // success/error callback. Offer a manual retry without cancelling a human
  // who is still working on the challenge or accepting an unverified token.
@@ -44,14 +47,14 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
   watchdog=schedule(()=>{
    watchdog=null;
    if(ticket===generation&&active&&!pending&&!token)
-    notice('Проверка ещё не завершена. Если она не открылась, проверь интернет и обнови проверку.',true);
+    notice('Проверка ещё не завершена. Продолжи в виджете; если он не отвечает, обнови проверку.',true);
   },90000);
   watchdog?.unref?.();
  };
  const reset=()=>{
   expire();
   if(!active||!api||widget==null)return;
-  notice(api.renderNotice??'Проверка безопасности…');
+  notice(waitingNotice());
   watch();
   try{api.reset(widget);}catch{clearWatchdog();notice('Проверка безопасности недоступна.',true);}
  };
@@ -117,7 +120,7 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
    if(widget==null)throw Error('Виджет не создан');
    // render() returning an id means the SDK accepted the widget, not that a
    // challenge was solved. Never overwrite a synchronous success/error.
-   if(api.renderNotice&&beforeRender===noticeVersion)notice(api.renderNotice);
+   if(beforeRender===noticeVersion)notice(waitingNotice());
   }catch{
    if(ticket===generation&&active){expire();clearWatchdog();notice('Проверка не загрузилась. Проверь интернет или настройки блокировки содержимого.',true);}
   }

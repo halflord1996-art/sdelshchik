@@ -17,8 +17,8 @@ async function start(){
   main.hidden=true;
   const h=document.createElement('h1');h.textContent='Сдельщик';
   const desc=document.createElement('p');desc.className='vault-intro';
-  const headline=document.createElement('strong');headline.textContent='Выполнил работу — сразу узнал, сколько заработал.';
-  desc.append(headline,document.createElement('br'),document.createTextNode('Работы и выплаты. Офлайн после загрузки.'));
+  const headline=document.createElement('strong');headline.textContent='Выполнил работу — узнал заработок.';
+  desc.append(headline,document.createElement('br'),document.createTextNode('Выплаты и долг. Офлайн после загрузки.'));
   const link=document.createElement('a');link.href='./team.html?open=records';link.textContent='Журнал бригады';link.setAttribute('aria-label','Перейти в журнал бригады');
   const join=document.createElement('a');join.href='./team.html?open=join';join.textContent='В бригаду';join.setAttribute('aria-label','Подключаюсь к бригаде');
   const lead=document.createElement('a');lead.href='./team.html?open=lead';lead.textContent='Руководитель';lead.setAttribute('aria-label','Руководитель бригады');
@@ -29,7 +29,7 @@ async function start(){
   const form=document.createElement('form');gate.append(form);
   const personalTitle=document.createElement('h2');personalTitle.textContent='Работаю самостоятельно';
   const privacy=document.createElement('p');privacy.className='vault-privacy';
-  privacy.textContent='Записи и черновики — на устройстве, под паролем.';
+  privacy.textContent='Данные на устройстве — под паролем.';
   form.append(personalTitle,privacy);
   const status=document.createElement('p');status.className='vault-message';status.setAttribute('aria-live','polite');form.append(status);
   const select=document.createElement('select');select.id='vaultProfile';
