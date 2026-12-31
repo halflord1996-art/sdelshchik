@@ -62,3 +62,23 @@ test('loader waits for explicit hCaptcha callback; failed script permits retry',
   assert.equal(globalThis[callback2],undefined);
  }finally{globalThis.document=oldDoc;globalThis.hcaptcha=oldAPI;}
 });
+
+test('hCaptcha configuration requires exactly the test project and a single real provider key',async()=>{
+ const {releaseConfig,KNOWN_TEST_PROJECT}=await import('../web/release-config.js');
+ const env={VITE_SDELSHCHIK_PROFILE:'test-v31',VITE_SUPABASE_URL:'https://'+KNOWN_TEST_PROJECT+'.supabase.co',VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',VITE_HCAPTCHA_SITE_KEY:'c1420e1f-91d0-47a9-9052-bd26ea35a09b'};
+ const href='https://sdelshchik.ru/test-v31/team.html';
+ const cfg=releaseConfig(env,href);
+ assert.equal(cfg.captchaProvider,'hcaptcha');
+ assert.equal(cfg.captchaSiteKey,env.VITE_HCAPTCHA_SITE_KEY);
+ for(const overrides of [
+ {VITE_SDELSHCHIK_PROFILE:'production-v31'},
+ {VITE_SDELSHCHIK_PROFILE:'test'},
+ {VITE_SUPABASE_URL:'https://qewjvqdjuqjwrxiemjie.supabase.co'},
+ {VITE_TURNSTILE_SITE_KEY:'0xFixtureOnly1234567890123456'},
+ {VITE_HCAPTCHA_SITE_KEY:'10000000-ffff-ffff-ffff-000000000001'},
+ {VITE_HCAPTCHA_SITE_KEY:'20000000-ffff-ffff-ffff-000000000002'},
+ {VITE_SUPABASE_URL:'https://'+KNOWN_TEST_PROJECT+'.supabase.co/incorrect'},
+ {VITE_HCAPTCHA_SITE_KEY:'secret-string'},
+ {VITE_SUPABASE_PUBLISHABLE_KEY:'sb_secret_example'}
+ ])assert.throws(()=>releaseConfig({...env,...overrides},href));
+});

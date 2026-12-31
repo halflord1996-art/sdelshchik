@@ -1,5 +1,5 @@
 // Experimental alternative for an isolated authorization preflight.
-// No published release imports this module. It is not a provider fallback.
+// Explicit test-only configuration; never a provider fallback.
 const API_URL='https://js.hcaptcha.com/1/api.js';
 let loading, sequence=0;
 export function adaptHCaptcha(api){
@@ -10,7 +10,7 @@ export function adaptHCaptcha(api){
   render(mount,options){
    // Do not forward Cloudflare-specific options to hCaptcha.
    return api.render(mount,{
-    sitekey:options.sitekey,size:'normal',
+    sitekey:options.sitekey,size:mount?.clientWidth>0&&mount.clientWidth<303?'compact':'normal',
     callback:options.callback,
     'expired-callback':options['expired-callback'],
     'chalexpired-callback':options['timeout-callback'],

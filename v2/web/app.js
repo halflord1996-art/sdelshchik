@@ -5,6 +5,7 @@ import {parseAccessToken,fragmentInvite,fragmentRecovery} from './v3-access.js';
 import {directions,listDirections,kindKey} from './directions.js';
 import {setupCrewDashboard} from './crew-dashboard.js';
 import {captchaControl,protectedDeviceAuth,protectedPasswordAuth} from './captcha.js';
+import {loadHCaptcha} from './hcaptcha-preflight.js';
 import {releaseConfig} from './release-config.js';
 import {needsSession,sessionRetry} from './session-retry.js';
 import {alreadyMemberText,crewView,membershipLabel} from './crew-view.js';
@@ -16,7 +17,7 @@ let config,configError;
 try{
  config=releaseConfig(__SDEL_RUNTIME_CONFIG__,location.href);
 }catch(e){configError=e.message;}
-const {production,v3,url,key,callback,namespace,authStorageKey,turnstileSiteKey,guestPrefix=''}=config??{};
+const {production,v3,url,key,callback,namespace,authStorageKey,captchaProvider,captchaSiteKey,guestPrefix=''}=config??{};
 const scopeKey=prefix=>guestPrefix+prefix;
 const personalVaultRequired=['test-v31','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE);
 const offlineV31=['test-v31','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE);
@@ -396,7 +397,7 @@ function openDashboard(id,object=null,restoreAccess=false,records=false){
 function form(id,run){$(id).onsubmit=async e=>{e.preventDefault();const controls=[...e.target.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);msg('');try{await run(e);}catch(e){msg(e.message);}finally{controls.forEach(b=>b.disabled=false);}};}
 if(configError||!url||!key){msg(configError??'Тестовое подключение не настроено. Нужны URL Supabase и публичный ключ.');}
 else{
- const createCaptcha=(slot,action)=>captchaControl({siteKey:turnstileSiteKey??__SDEL_RUNTIME_CONFIG__.VITE_TURNSTILE_SITE_KEY,required:production,root:$(slot+'-captcha'),mount:$(slot+'-captcha-widget'),status:$(slot+'-captcha-status'),retry:$(slot+'-captcha-retry'),action});
+ const createCaptcha=(slot,action)=>captchaControl({siteKey:captchaSiteKey,required:production||captchaProvider==='hcaptcha',...(captchaProvider==='hcaptcha'?{load:loadHCaptcha}:{}),root:$(slot+'-captcha'),mount:$(slot+'-captcha-widget'),status:$(slot+'-captcha-status'),retry:$(slot+'-captcha-retry'),action});
  authCaptcha=createCaptcha('auth','crew_auth');
  joinCaptcha=createCaptcha('join','crew_device_signup');
  const client=createClient(url,key,{global:{fetch:authFetch(url,{deadlineMs:v3?30000:15000})},auth:{flowType:'pkce',autoRefreshToken:true,...(authStorageKey?{storageKey:authStorageKey}:{})}});

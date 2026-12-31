@@ -31,7 +31,10 @@ export function releaseConfig(env, href) {
  const url=(production?env.VITE_PRODUCTION_SUPABASE_URL:env.VITE_SUPABASE_URL)?.trim();
  const key=(production?env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY)?.trim();
  const turnstileSiteKey=env.VITE_TURNSTILE_SITE_KEY?.trim()||null;
+ const hcaptchaSiteKey=env.VITE_HCAPTCHA_SITE_KEY?.trim()||null;
+ const captchaProvider=hcaptchaSiteKey?'hcaptcha':'turnstile';
  const ref=projectRef(url);
+ if(hcaptchaSiteKey&&(production||!v3||ref!==KNOWN_TEST_PROJECT||!(url===`https://${KNOWN_TEST_PROJECT}.supabase.co`||url===`https://${KNOWN_TEST_PROJECT}.supabase.co/`)||!key||!validPublicKey(key,ref)||turnstileSiteKey||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(hcaptchaSiteKey)||/^[123]0000000-ffff-ffff-ffff-00000000000[0-9]$/i.test(hcaptchaSiteKey)))throw Error('hCaptcha разрешена только для отдельного тестового проекта с действительным публичным ключом и без Turnstile.');
  if(prototype && (url||key||turnstileSiteKey) && (ref!==KNOWN_TEST_PROJECT||!(url===`https://${KNOWN_TEST_PROJECT}.supabase.co`||url===`https://${KNOWN_TEST_PROJECT}.supabase.co/`)||!key||!validPublicKey(key,ref)))throw Error('3.1 разрешено подключение только к изолированному тестовому Supabase.');
  if(v3&&!production&&ref===KNOWN_PRODUCTION_PROJECT)throw Error('Тестовую версию 3.0 нельзя подключить к рабочей базе.');
  if(production){
@@ -69,5 +72,5 @@ export function releaseConfig(env, href) {
   authStorageKey=namespace+':auth';
   guestPrefix=namespace+':';
  }
- return {production,v3,url,key,callback,namespace,authStorageKey,guestPrefix,turnstileSiteKey};
+ return {production,v3,url,key,callback,namespace,authStorageKey,guestPrefix,turnstileSiteKey,captchaProvider,captchaSiteKey:hcaptchaSiteKey??turnstileSiteKey};
 }
