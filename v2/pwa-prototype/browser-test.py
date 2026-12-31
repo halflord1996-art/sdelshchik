@@ -14,8 +14,9 @@ def button(page,title): return page.get_by_role('button', name=title, exact=True
 def unlock(page, create=False):
     page.wait_for_selector('#vaultPassword', state='visible', timeout=60000)
     if create:
-        page.locator('#vaultProfile').select_option('')
+        if page.locator('#vaultProfile').is_visible():page.locator('#vaultProfile').select_option('')
         page.locator('#vaultName').fill('QA Личный профиль')
+        if page.locator('#vaultProfession').is_visible():page.locator('#vaultProfession').select_option(label='Монтаж дверей')
     page.locator('#vaultPassword').fill('qa-local-vault-password-2026')
     if create: page.locator('#vaultRepeat').fill('qa-local-vault-password-2026')
     page.locator('#vaultSubmit').click()
@@ -42,8 +43,7 @@ with TemporaryDirectory() as tmp:
         assert len(cached)>=10 and all(url.startswith(base+'/test-v31/') and '?' not in url and '#' not in url and 'feedback.html' not in url and 'former.html' not in url for url in cached)
         print('PASS static cache scope and static team shell only; no feedback/recovery/query URLs')
         unlock(p,True)
-        p.locator('#firstName').fill('QA PWA')
-        p.locator('#welcomeJobs').get_by_role('button',name='Монтаж дверей',exact=True).click()
+
         button(p,'Работа').click()
         p.locator('#site').fill('QA Offline')
         button(p,'Увеличить: Обычная дверь').click()

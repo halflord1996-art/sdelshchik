@@ -54,8 +54,9 @@ def open_gate(p,create=True,label=LABEL):
     expect(p.locator('#sdel-personal-gate')).to_be_visible()
     expect(p.locator('main')).to_be_hidden()
     if create:
-        p.locator('#vaultProfile').select_option('')
+        if p.locator('#vaultProfile').is_visible():p.locator('#vaultProfile').select_option('')
         p.locator('#vaultName').fill(label)
+        if p.locator('#vaultProfession').is_visible():p.locator('#vaultProfession').select_option(label='Монтаж дверей')
     else:p.locator('#vaultProfile').select_option(label=label)
     p.locator('#vaultPassword').fill(PASSWORD)
     if create:p.locator('#vaultRepeat').fill(PASSWORD)
@@ -93,14 +94,14 @@ with TemporaryDirectory() as tmp:
                     p.set_viewport_size({'width':w,'height':h})
                     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
             # Three entries, one submit, profession, object, price, + x 3, save.
-            actions=4
+            actions=4+int(p.locator('#vaultProfession').is_visible())
             open_gate(p)
             prefilled=p.locator('#firstName').input_value()
             print('NAME PREFILL',repr(prefilled),flush=True)
             if args.baseline:
                 if not prefilled:p.locator('#firstName').fill(LABEL);actions+=1
             else:expect(p.locator('#firstName')).to_have_value(LABEL)
-            p.locator('#welcomeJobs').get_by_role('button',name='Монтаж дверей',exact=True).click();actions+=1
+            if not p.locator('#day').is_visible():p.locator('#welcomeJobs').get_by_role('button',name='Монтаж дверей',exact=True).click();actions+=1
             print('DIRECT WORK',p.locator('#day').is_visible(),flush=True)
             if args.baseline:
                 if not p.locator('#day').is_visible():btn(p,'Работа').click();actions+=1

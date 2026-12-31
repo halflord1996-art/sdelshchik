@@ -10,8 +10,9 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 def unlock(page, create=False):
     page.wait_for_selector('#vaultPassword', state='visible', timeout=60000)
     if create:
-        page.locator('#vaultProfile').select_option('')
+        if page.locator('#vaultProfile').is_visible():page.locator('#vaultProfile').select_option('')
         page.locator('#vaultName').fill('QA Личный профиль')
+        if page.locator('#vaultProfession').is_visible():page.locator('#vaultProfession').select_option(label='Монтаж дверей')
     page.locator('#vaultPassword').fill('qa-local-vault-password-2026')
     if create: page.locator('#vaultRepeat').fill('qa-local-vault-password-2026')
     page.locator('#vaultSubmit').click()
@@ -37,10 +38,9 @@ with TemporaryDirectory() as tmp:
         expect(d.locator('[data-sdel-install-action]')).to_be_visible()
         d.get_by_label('Имя',exact=True).fill('Проба имени')
         d.get_by_role('button',name='Сохранить имя').click()
-        expect(d.get_by_role('status')).to_contain_text('после выбора направления')
+        expect(d.get_by_role('status')).to_have_text('Имя сохранено.')
         d.get_by_role('button',name='Закрыть').click()
-        expect(page.locator('#firstName')).to_have_value('Проба имени')
-        page.locator('#welcomeJobs').get_by_role('button',name='Монтаж дверей',exact=True).click()
+
         page.get_by_role('button',name='Настройки',exact=True).click()
         expect(d.get_by_label('Имя',exact=True)).to_have_value('Проба имени')
         d.get_by_label('Имя',exact=True).fill('Проверенный мастер')

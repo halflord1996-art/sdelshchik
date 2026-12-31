@@ -26,8 +26,9 @@ window.qaUser=id=>dash.enter({id:'qa-crew',user:id,name:'QA',role:'member',anony
 def unlock(page, create=False):
     page.wait_for_selector('#vaultPassword', state='visible', timeout=60000)
     if create:
-        page.locator('#vaultProfile').select_option('')
+        if page.locator('#vaultProfile').is_visible():page.locator('#vaultProfile').select_option('')
         page.locator('#vaultName').fill('QA Личный профиль')
+        if page.locator('#vaultProfession').is_visible():page.locator('#vaultProfession').select_option(label='Монтаж дверей')
     page.locator('#vaultPassword').fill('qa-local-vault-password-2026')
     if create: page.locator('#vaultRepeat').fill('qa-local-vault-password-2026')
     page.locator('#vaultSubmit').click()
@@ -44,7 +45,7 @@ with TemporaryDirectory() as tmp:
  with sync_playwright() as pw,pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_BIN','/usr/bin/chromium'),args=['--no-sandbox']) as browser:
   ctx=browser.new_context(viewport={'width':360,'height':800},timezone_id='Europe/Kaliningrad');p=ctx.new_page()
   errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
-  p.goto(base+'/test-v31/');unlock(p,True);p.locator('#firstName').fill('QA Статистика');p.locator('#welcomeJobs').get_by_role('button',name='Монтаж дверей',exact=True).click()
+  p.goto(base+'/test-v31/');unlock(p,True)
   for date,quantity,site,crew in [('2026-12-01','4','QA Клевер','1'),('2026-12-03','3','QA '+('Очень длинный объект '*4).strip(),'2')]:
    button(p,'Работа').click();p.locator('#site').fill(site);p.locator('#crewCount').select_option(crew)
    if not p.locator('#workDetails').evaluate('(x)=>x.open'):p.locator('#workDetails summary').click()

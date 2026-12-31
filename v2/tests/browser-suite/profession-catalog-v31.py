@@ -16,8 +16,9 @@ def button(page,label): return page.get_by_role('button',name=label,exact=True)
 def unlock(page, create=False):
     page.wait_for_selector('#vaultPassword', state='visible', timeout=60000)
     if create:
-        page.locator('#vaultProfile').select_option('')
+        if page.locator('#vaultProfile').is_visible():page.locator('#vaultProfile').select_option('')
         page.locator('#vaultName').fill('QA Личный профиль')
+        if page.locator('#vaultProfession').is_visible():page.locator('#vaultProfession').select_option(label='Монтаж дверей')
     page.locator('#vaultPassword').fill('qa-local-vault-password-2026')
     if create: page.locator('#vaultRepeat').fill('qa-local-vault-password-2026')
     page.locator('#vaultSubmit').click()
@@ -32,8 +33,8 @@ with TemporaryDirectory() as tmp:
         with sync_playwright() as pw,pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_BIN','/usr/bin/chromium'),args=['--no-sandbox']) as browser:
             context=browser.new_context(viewport={'width':360,'height':800})
             p=context.new_page(); p.on('dialog',lambda dialog:dialog.accept())
-            p.goto(base);unlock(p,True);p.locator('#firstName').fill('QA Шаблоны')
-            p.locator('#welcomeJobs').get_by_role('button',name='Монтаж дверей',exact=True).click()
+            p.goto(base);unlock(p,True)
+
             button(p,'Прайс').click()
             first=p.locator('#rateRows .entry').filter(has_text='Обычная дверь')
             expect(first.locator('input')).to_have_value('')
