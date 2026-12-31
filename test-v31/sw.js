@@ -1,9 +1,9 @@
 // The build script inserts the exact static asset list and version.
-const assets = ["assets/feedback-DA9u2rbL.js","assets/former-D16qDVc7.js","assets/hcaptcha-preflight-DGXt4El2.js","assets/index-Ch0okSQ2.js","assets/index-DVJkTPZf.css","assets/personalVault-ZIoIywQy.js","assets/personalVault-othVwa23.css","assets/profession-catalog-DvCATGvh.js","assets/release-config-DBw1DdOT.js","assets/release-config-DYU_HtNV.css","assets/settings-BZpiPdHm.css","assets/settings-BmshV5NQ.js","assets/team-KpBrmZHY.js","assets/theme-CleSo5kj.js","assets/theme-gRVXCTt6.css","assets/v3-leader-D8PwfezH.js","icon-180.png","icon-192.png","icon-512.png","icon.svg","index.html","install.css","install.js","manifest.webmanifest","offline-company.html","team.html"];
+const assets = ["assets/feedback-CZdmb7O8.js","assets/former-QZzxbEvK.js","assets/hcaptcha-preflight-CsCO-yLD.js","assets/index-Ch0okSQ2.js","assets/index-DVJkTPZf.css","assets/personalVault-DKef1bxF.js","assets/personalVault-Dp73voMS.css","assets/profession-catalog-DvCATGvh.js","assets/release-config-BMoEz553.js","assets/release-config-DYU_HtNV.css","assets/settings-BZpiPdHm.css","assets/settings-BmshV5NQ.js","assets/team-C_7US_OS.js","assets/theme-CleSo5kj.js","assets/theme-gRVXCTt6.css","assets/v3-leader-D8PwfezH.js","icon-180.png","icon-192.png","icon-512.png","icon.svg","index.html","install.css","install.js","manifest.webmanifest","offline-company.html","team.html"];
 const scope = new URL(self.registration.scope);
 const enabled = scope.pathname === "/test-v31/";
 const prefix = 'sdel-pwa:' + scope.href + ':';
-const name = prefix + '7b826b82faf9240b2393';
+const name = prefix + '27502233ec070968d887';
 const canonical = new URL('index.html', scope).href;
 const team = new URL('team.html', scope).href;
 const offlineCompany = new URL('offline-company.html', scope).href;
