@@ -22,6 +22,32 @@ test('production-v31 explicitly uses own hCaptcha key and stable production sess
   for(const k of ['namespace','authStorageKey','guestPrefix','callback','url','key'])assert.equal(cfg[k],old[k],k);
  }
 });
+test('only official production-v31 rollback recovery entry pages may retain canonical hCaptcha and auth storage',()=>{
+ const normal=releaseConfig(prod,PRODUCTION_SITE+'team.html');
+ for(const page of ['recovery-v31/index.html','recovery-v31/team.html?open=records','recovery-v31/team.html?open=lead#type=recovery']){
+  const recovered=releaseConfig(prod,PRODUCTION_SITE+page);
+  assert.deepEqual(recovered,normal);
+  assert.equal(recovered.callback,PRODUCTION_SITE);
+  assert.equal(recovered.captchaProvider,'hcaptcha');
+ }
+ for(const href of [
+  PRODUCTION_SITE+'recovery-v31/',PRODUCTION_SITE+'recovery-v31/team.html/',
+  PRODUCTION_SITE+'recovery-v31/other.html',PRODUCTION_SITE+'recovery-v31/feedback.html',
+  PRODUCTION_SITE+'recovery-v31/former.html',PRODUCTION_SITE+'recovery-v31/team.html/other.html',
+  PRODUCTION_SITE+'recovery-v31-evil/team.html',PRODUCTION_SITE+'other-recovery/team.html',
+  PRODUCTION_SITE+'recovery-v31//team.html',PRODUCTION_SITE+'recovery-v31/%74eam.html',
+  TEST_V31_SITE+'recovery-v31/team.html',TEST_V3_SITE+'recovery-v31/team.html',
+  'http://sdelshchik.ru/preview/recovery-v31/team.html',
+  'https://untrusted.invalid/preview/recovery-v31/team.html',
+  'https://foo@sdelshchik.ru/preview/recovery-v31/team.html',
+  'https://sdelshchik.ru:444/preview/recovery-v31/team.html',
+ ])assert.throws(()=>releaseConfig(prod,href),/адрес/,href);
+ for(const [profile,site] of [['test-v3',TEST_V3_SITE],['test-v31',TEST_V31_SITE]]){
+  const env={...staging,VITE_SDELSHCHIK_PROFILE:profile};
+  assert.throws(()=>releaseConfig(env,site+'recovery-v31/team.html'),/адрес/);
+  assert.throws(()=>releaseConfig(env,PRODUCTION_SITE+'recovery-v31/team.html'),/адрес/);
+ }
+});
 test('wrong profile, project, credential, provider mix, demo and malformed keys fail closed',()=>{
  for(const overrides of [
   {VITE_SDELSHCHIK_PROFILE:'production-v3'},{VITE_SDELSHCHIK_PROFILE:'production'},{VITE_SDELSHCHIK_PROFILE:'test-v31'},

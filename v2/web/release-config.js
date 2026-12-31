@@ -48,11 +48,18 @@ export function captchaBuildEnv(env,profile){
  return {VITE_TURNSTILE_SITE_KEY:env.VITE_TURNSTILE_SITE_KEY,VITE_HCAPTCHA_SITE_KEY:env.VITE_HCAPTCHA_SITE_KEY,
   VITE_PRODUCTION_HCAPTCHA_SITE_KEY:env.VITE_PRODUCTION_HCAPTCHA_SITE_KEY};
 }
-function checkHCaptchaEntry(href,callback){
+function checkHCaptchaEntry(href,callback,profile){
  let page,target;
  try{page=new URL(href);target=new URL(callback);}catch{throw Error('Неверный адрес версии с hCaptcha.');}
+ // The offline rollback assembler copies the verified 3.1 artifact under
+ // recovery-v31 and links exactly these two pages. The regular release
+ // callback and storage namespace must remain canonical; no arbitrary nested
+ // path or test release may use this exception.
+ const files=['','index.html','team.html','feedback.html','former.html'];
+ if(profile==='production-v31'&&target.href===PRODUCTION_SITE)
+  files.push('recovery-v31/index.html','recovery-v31/team.html');
  if(page.origin!==target.origin||page.username||page.password||
-    !['','index.html','team.html','feedback.html','former.html'].some(file=>page.pathname===target.pathname+file))
+    !files.some(file=>page.pathname===target.pathname+file))
   throw Error('Версия с hCaptcha открыта не по своему адресу. Открой официальный сайт нужной версии.');
 }
 
@@ -79,7 +86,7 @@ export function releaseConfig(env, href) {
   throw Error('Тестовая hCaptcha разрешена только для отдельного тестового проекта с действительным публичным ключом и без Turnstile.');
  if(hcaptchaSiteKey){
   callback=production?PRODUCTION_SITE:prototype?TEST_V31_SITE:TEST_V3_SITE;
-  checkHCaptchaEntry(href,callback);
+  checkHCaptchaEntry(href,callback,profile);
  }
  if(prototype && (url||key||turnstileSiteKey) && (ref!==KNOWN_TEST_PROJECT||!(url===`https://${KNOWN_TEST_PROJECT}.supabase.co`||url===`https://${KNOWN_TEST_PROJECT}.supabase.co/`)||!key||!validPublicKey(key,ref)))throw Error('3.1 разрешено подключение только к изолированному тестовому Supabase.');
  if(v3&&!production&&ref===KNOWN_PRODUCTION_PROJECT)throw Error('Тестовую версию 3.0 нельзя подключить к рабочей базе.');
