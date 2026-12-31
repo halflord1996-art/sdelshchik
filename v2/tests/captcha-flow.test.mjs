@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {captchaControl} from '../web/captcha.js';
 
-function setup({siteKey='public-widget-key',required=true,loadFail=false}={}){
+function setup({siteKey='public-widget-key',required=true,loadFail=false,schedule,cancel}={}){
  const root={},mount={},status={},retry={};
  const events=[],options=[];
  let now=0;
@@ -12,7 +12,7 @@ function setup({siteKey='public-widget-key',required=true,loadFail=false}={}){
   remove(widget){assert.equal(widget,'instance');events.push('remove');}
  };
  const control=captchaControl({siteKey,required,root,mount,status,retry,action:'crew_auth',
-  load:async()=>{if(loadFail)throw Error('fixture');return api;},clock:()=>now});
+  load:async()=>{if(loadFail)throw Error('fixture');return api;},clock:()=>now,...(schedule?{schedule,cancel}:{})});
  return {control,root,status,retry,events,options,setTime:time=>{now=time;}};
 }
 test('production widget does not submit without a visible, recent verified token',async()=>{
@@ -133,4 +133,43 @@ test('provider rejection reports only a numeric error code and never authorizes 
  assert.doesNotMatch(status.textContent,/private value/);
  widget.callback('retried-fixture');
  assert.equal(await control.withToken(async token=>token),'retried-fixture');
+});
+
+test('silent challenge offers a reversible retry without granting a token',async()=>{
+ const callbacks=new Map();let count=0;
+ const {control,options,status,retry}=setup({
+  schedule(fn,ms){assert.equal(ms,90000);callbacks.set(++count,fn);return count;},
+  cancel(id){callbacks.delete(id);}
+ });
+ control.show(true);await Promise.resolve();
+ assert.equal(retry.hidden,true);
+ const first=options[0],run=callbacks.get(1);callbacks.delete(1);run();
+ assert.equal(retry.hidden,false);
+ assert.match(status.textContent,/не завершена/);
+ await assert.rejects(control.withToken(()=>assert.fail()),/Пройди проверку/);
+ retry.onclick();await Promise.resolve();
+ first.callback('obsolete-fixture');
+ await assert.rejects(control.withToken(()=>assert.fail()),/Пройди проверку/);
+ options[1].callback('fresh-fixture');
+ assert.equal(retry.hidden,true);
+ assert.equal(status.textContent,'Проверка пройдена.');
+ assert.equal(await control.withToken(async token=>token),'fresh-fixture');
+ control.show(false);
+ assert.equal(callbacks.size,0);
+});
+
+test('network error and 300031 are actionable, still fail closed, and successful callback restores state',async()=>{
+ const {control,options,status,retry}=setup();
+ control.show(true);await Promise.resolve();
+ options[0]['error-callback']('network-error');
+ assert.match(status.textContent,/по сети/);
+ await assert.rejects(control.withToken(()=>assert.fail()),/Пройди проверку/);
+ options[0]['error-callback']('300031');
+ assert.match(status.textContent,/300031/);
+ assert.match(status.textContent,/обычный браузер/);
+ assert.equal(retry.hidden,false);
+ options[0].callback('fresh-fixture');
+ assert.equal(retry.hidden,true);
+ assert.equal(await control.withToken(async token=>token),'fresh-fixture');
+ control.show(false);
 });

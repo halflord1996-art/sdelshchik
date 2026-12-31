@@ -29,19 +29,34 @@ export function loadTurnstile() {
  return loading;
 }
 
-export function captchaControl({siteKey,required=false,root,mount,status,retry,action,load=loadTurnstile,clock=Date.now}){
+export function captchaControl({siteKey,required=false,root,mount,status,retry,action,load=loadTurnstile,clock=Date.now,schedule=setTimeout,cancel=clearTimeout}){
  const enabled=required||!!siteKey;
- let active=false, generation=0, api=null, widget=null, token=null, receivedAt=0, pending=false;
+ let active=false, generation=0, api=null, widget=null, token=null, receivedAt=0, pending=false, watchdog=null;
  const notice=(message,canRetry=false)=>{status.textContent=message;retry.hidden=!canRetry;};
  const expire=()=>{token=null;receivedAt=0;};
+ // Some networks leave the rendered challenge waiting without delivering a
+ // success/error callback. Offer a manual retry without cancelling a human
+ // who is still working on the challenge or accepting an unverified token.
+ const clearWatchdog=()=>{if(watchdog!=null){cancel(watchdog);watchdog=null;}};
+ const watch=()=>{
+  clearWatchdog();
+  const ticket=generation;
+  watchdog=schedule(()=>{
+   watchdog=null;
+   if(ticket===generation&&active&&!pending&&!token)
+    notice('Проверка ещё не завершена. Если она не открылась, проверь интернет и обнови проверку.',true);
+  },90000);
+  watchdog?.unref?.();
+ };
  const reset=()=>{
   expire();
   if(!active||!api||widget==null)return;
   notice('Проверка безопасности…');
-  try{api.reset(widget);}catch{notice('Проверка безопасности недоступна.',true);}
+  watch();
+  try{api.reset(widget);}catch{clearWatchdog();notice('Проверка безопасности недоступна.',true);}
  };
  const dispose=()=>{
-  generation++;expire();
+  generation++;expire();clearWatchdog();
   if(api&&widget!=null){try{api.remove(widget);}catch{/* discard local state regardless */}}
   api=null;widget=null;
  };
@@ -54,24 +69,28 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
    const next=await load();
    if(ticket!==generation||!active)return;
    api=next;
+   watch();
    widget=api.render(mount,{
     sitekey:siteKey,action,size:'flexible',language:'ru',
     'response-field':false,'refresh-expired':'auto','refresh-timeout':'auto',retry:'auto',
     callback:value=>{
      if(ticket!==generation||!active||pending)return;
+     clearWatchdog();
      if(typeof value==='string'&&value.trim()){token=value;receivedAt=clock();notice('Проверка пройдена.');}
      else{expire();notice('Проверка не подтверждена.',true);}
     },
     'expired-callback':()=>{
      if(ticket!==generation||!active)return;
-     expire();notice('Проверка обновляется. Повтори действие после проверки.',true);
+     expire();clearWatchdog();notice('Проверка обновляется. Повтори действие после проверки.',true);
     },
     'error-callback':code=>{
      if(ticket!==generation||!active)return;
-     expire();
+     expire();clearWatchdog();
      const safeCode=/^[0-9]{6}$/.test(String(code))?String(code):'';
-     const detail=safeCode.startsWith('600')
-      ? 'Облачная проверка не подтверждена. При нестабильной связи дождись повторной проверки или обнови её.'
+     const detail=String(code)==='network-error'
+      ? 'Проверка не получила ответ по сети. Проверь интернет и обнови проверку.'
+      : /^(300|600)/.test(safeCode)
+      ? 'Проверка безопасности не подтверждена. Обнови её; если ошибка повторится, попробуй обычный браузер или другую сеть.'
       : 'Проверка безопасности недоступна. Попробуй обновить проверку.';
      notice(detail+(safeCode?' (Код '+safeCode+')':''),true);
      // Returning false preserves the provider's standard automatic retry.
@@ -79,16 +98,16 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
     },
     'unsupported-callback':()=>{
      if(ticket!==generation||!active)return;
-     expire();notice('Браузер не поддерживает проверку безопасности. Открой приложение в обновлённом браузере.',true);
+     expire();clearWatchdog();notice('Браузер не поддерживает проверку безопасности. Открой приложение в обновлённом браузере.',true);
     },
     'timeout-callback':()=>{
      if(ticket!==generation||!active)return;
-     expire();notice('Время проверки истекло. Попробуй ещё раз.',true);
+     expire();clearWatchdog();notice('Время проверки истекло. Попробуй ещё раз.',true);
     }
    });
    if(widget==null)throw Error('Виджет не создан');
   }catch{
-   if(ticket===generation&&active){expire();notice('Проверка не загрузилась. Проверь интернет или настройки блокировки содержимого.',true);}
+   if(ticket===generation&&active){expire();clearWatchdog();notice('Проверка не загрузилась. Проверь интернет или настройки блокировки содержимого.',true);}
   }
  };
  root.hidden=true;
@@ -108,7 +127,7 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
    reset();throw Error('Время проверки истекло. Попробуй снова после обновления проверки.');
   }
   const fresh=token;
-  pending=true;expire();
+  pending=true;expire();clearWatchdog();
   try{return await run(fresh);}
   finally{
    pending=false;
