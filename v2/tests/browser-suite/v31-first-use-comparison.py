@@ -22,7 +22,7 @@ def serve(path):
     server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Handler,directory=path))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     return server,f'http://127.0.0.1:{server.server_port}'
-def first(p,profile,persona,condition):
+def first(p,profile,persona,condition,instant=False):
     kind,name,profession,item,qty,price,novice=persona
     delay=150 if novice else 60
     actions=0
@@ -34,7 +34,9 @@ def first(p,profile,persona,condition):
         el.select_option(label=value);actions+=1
     def type_into(el,value):
         nonlocal actions
-        el.fill('');el.press_sequentially(str(value),delay=delay);actions+=1
+        if instant:el.fill(str(value))
+        else:el.fill('');el.press_sequentially(str(value),delay=delay)
+        actions+=1
     started=time.perf_counter()
     gate=('#vaultName' if profile!='3.0' else '#firstName')
     expect(p.locator(gate)).to_be_visible(timeout=30000)
@@ -89,7 +91,7 @@ def first(p,profile,persona,condition):
     assert row['q']*row['p']==qty*price
     if profile!='3.0':
         assert p.evaluate("(key)=>localStorage.getItem(key)===null&&Object.values(localStorage).every(v=>!v.includes('QA объект'))",key)
-    return {'release':profile,'persona':kind,'condition':condition,'setup_actions':setup_actions,'actions':actions,
+    return {'release':profile,'persona':kind,'condition':condition,'typing':'instant-fill' if instant else f'{delay}ms/key','setup_actions':setup_actions,'actions':actions,
       'fields':fields,'screens_to_work':screens,'ui_wait_s':round(ready-started,2),
       'setup_s':round(setup-ready,2),'first_record_s':round(saved-ready,2),'earned':qty*price}
 
@@ -98,6 +100,7 @@ parser.add_argument('v30',type=Path,help='published 3.0 preview directory')
 parser.add_argument('old31',type=Path,help='published 3.1 test-v31 before interface improvement')
 parser.add_argument('new31',type=Path,help='packaged 3.1 candidate')
 parser.add_argument('--output',type=Path)
+parser.add_argument('--instant',action='store_true',help='measure automation lower bound using direct field fill, not human typing')
 parser.add_argument('--new-only',action='store_true',help='optional faster incremental check of candidate only')
 args=parser.parse_args();results=[]
 with TemporaryDirectory() as tmp:
@@ -128,7 +131,7 @@ with TemporaryDirectory() as tmp:
                 t=time.perf_counter()
                 p.goto(url,wait_until='domcontentloaded',timeout=60000)
                 load_s=time.perf_counter()-t
-                result=first(p,version,persona,condition)
+                result=first(p,version,persona,condition,args.instant)
                 result['navigation_s']=round(load_s+result['ui_wait_s'],2)
                 result['total_from_navigation_s']=round(result['navigation_s']+result['first_record_s'],2)
                 results.append(result)
