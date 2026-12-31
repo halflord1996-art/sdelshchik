@@ -10,7 +10,9 @@ export function adaptHCaptcha(api){
   render(mount,options){
    // Do not forward Cloudflare-specific options to hCaptcha.
    return api.render(mount,{
-    sitekey:options.sitekey,size:mount?.clientWidth>0&&mount.clientWidth<303?'compact':'normal',
+    // Native compact widget stays within 320px even if the screen rotates or resizes.
+    // Re-rendering an active challenge on resize would discard the user's progress.
+    sitekey:options.sitekey,size:'compact',
     callback:options.callback,
     'expired-callback':options['expired-callback'],
     'chalexpired-callback':options['timeout-callback'],

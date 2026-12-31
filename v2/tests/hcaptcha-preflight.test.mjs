@@ -82,3 +82,12 @@ test('hCaptcha configuration requires exactly the test project and a single real
  {VITE_SUPABASE_PUBLISHABLE_KEY:'sb_secret_example'}
  ])assert.throws(()=>releaseConfig({...env,...overrides},href));
 });
+
+test('native compact widget is selected at all initial widths and remains compact on resize',()=>{
+ const rendered=[];
+ const api=adaptHCaptcha({render(mount,options){rendered.push(options.size);return 'widget';},reset(){},remove(){}});
+ for(const width of [0,240,280,320,390,900]){
+  const mount={clientWidth:width};api.render(mount,{});mount.clientWidth=240;
+ }
+ assert.deepEqual(rendered,Array(6).fill('compact'));
+});

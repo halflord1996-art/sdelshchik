@@ -497,7 +497,10 @@ else{
  $('go-crew').onclick=()=>{crewMode=crewRows.some(x=>x.role==='lead')?'lead':'join';crewResult();if(crewRows.length){openDashboard(selectedCrew??crewRows[0].crews.id);return;}if(!$('join-name').value&&guest)$('join-name').value=guest.name;oldGoCrew();};
  const askLogin=e=>{msg('');returnToCrew=['crew-login','start-login','master-login'].includes(e?.currentTarget?.id);if(returnToCrew)crewMode='lead';loginRequested=true;paintAccess();$('email').focus();};
  for(const id of ['start-login','crew-login','profile-login','master-login'])$(id).onclick=askLogin;
- $('cancel-login').onclick=()=>{msg('');loginRequested=false;returnToCrew=false;paintAccess();};
+ $('cancel-login').onclick=()=>{
+  if(v3){location.assign('./index.html');return;}
+  msg('');loginRequested=false;returnToCrew=false;paintAccess();
+ };
  form('guest-form',async ()=>{
   const name=$('guest-name').value.trim(), id=$('guest-direction').value;
   if(!name||name.length>80||!Object.hasOwn(directions,id))throw Error('Введи имя и выбери направление.');
