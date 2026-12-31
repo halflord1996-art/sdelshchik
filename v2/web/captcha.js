@@ -104,7 +104,7 @@ export function captchaControl({siteKey,required=false,root,mount,status,retry,a
   if(!enabled)return run(undefined);
   if(pending)throw Error('Дождись завершения текущего действия.');
   if(!active||!token||widget==null)throw Error('Пройди проверку безопасности и попробуй снова.');
-  if(clock()-receivedAt>=MAX_TOKEN_AGE_MS){
+  if(clock()-receivedAt>=Math.min(MAX_TOKEN_AGE_MS,api?.maxTokenAgeMs??MAX_TOKEN_AGE_MS)){
    reset();throw Error('Время проверки истекло. Попробуй снова после обновления проверки.');
   }
   const fresh=token;
