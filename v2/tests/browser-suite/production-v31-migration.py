@@ -37,7 +37,7 @@ with TemporaryDirectory() as tmp:
   button(p,'Работа').click();p.locator('#site').fill('QA old unfinished private');button(p,'Увеличить: Обычная дверь').click();p.locator('#rows .entry input[type=number]').nth(0).fill('8');p.locator('#rows .entry input[type=number]').nth(1).fill('800')
   # Retain a separate test release key and actual production auth storage key, no auth API requests.
   p.evaluate("localStorage.setItem('sdelshchik-test-v31-personal','UNRELATED-TEST');localStorage.setItem('sdelshchik-production-v2:qewjvqdjuqjwrxiemjie:auth','QA-SYNTHETIC-AUTH-KEY');localStorage.setItem('sdelshchik-production-v3-theme','dark')")
-  p.close();shutil.copytree(ROOT/'web/dist',root/'preview',dirs_exist_ok=True)
+  p.close();shutil.copytree(Path(os.environ.get('SDEL_V31_DIST',ROOT/'web/dist')),root/'preview',dirs_exist_ok=True)
   p=ctx.new_page();p.goto(base+'/preview/');expect(p.locator('main')).to_be_hidden();expect(p.locator('#vaultMigrate')).to_be_visible()
   unlock(p,True)
   assert p.evaluate("localStorage.getItem('sdelshchik-test-v31-personal')")=='UNRELATED-TEST'
@@ -71,4 +71,9 @@ with TemporaryDirectory() as tmp:
   p.goto(base+'/preview/');p.wait_for_url('**/preview/recovery-v31/index.html');unlock(p);button(p,'История').click();recovered=archive(p,root/'recovered.json')
   assert recovered['records']==post['records'] and recovered['payments']==post['payments']
   print('PASS offline restart + company safe fallback + sibling isolation + rollback worker retirement and encrypted recovery including post-release saved work')
+  # Repeat upgrade after rollback; recovered and 3.1-only records must stay exact.
+  shutil.copytree(Path(os.environ.get("SDEL_V31_DIST",ROOT/"web/dist")),root/"preview",dirs_exist_ok=True)
+  p.goto(base+"/preview/");unlock(p);button(p,"История").click();reupdated=archive(p,root/"reupdated.json")
+  assert reupdated["records"]==post["records"] and reupdated["payments"]==post["payments"]
+  print("PASS repeated update after rollback preserves both records/payments and no duplicate")
  server.shutdown()
