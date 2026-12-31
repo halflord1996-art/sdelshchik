@@ -6,8 +6,9 @@ from playwright.sync_api import sync_playwright,expect
 ROOT=Path(__file__).resolve().parents[2]
 PASS='Long local QA password 123'
 def create(p,label):
- p.locator('#vaultProfile').select_option('')
+ if p.locator('#vaultProfile').is_visible():p.locator('#vaultProfile').select_option('')
  p.locator('#vaultName').fill(label)
+ if p.locator('#vaultProfession').is_visible():p.locator('#vaultProfession').select_option(label='Монтаж дверей')
  p.locator('#vaultPassword').fill(PASS)
  p.locator('#vaultRepeat').fill(PASS)
  if p.locator('#vaultMigrate').is_visible():p.locator('#vaultMigrate').check()
@@ -29,8 +30,7 @@ with TemporaryDirectory() as tmp:
   ctx=browser.new_context(viewport={'width':360,'height':800});p=ctx.new_page();p.goto(base)
   expect(p.locator('main')).to_be_hidden()
   create(p,'Alice')
-  p.locator('#firstName').fill('Alice')
-  p.locator('#welcomeJobs').get_by_role('button',name='Монтаж дверей',exact=True).click()
+
   p.get_by_role('button',name='Работа',exact=True).click()
   p.locator('#site').fill('Private OBJ 234')
   p.get_by_role('button',name='Увеличить: Обычная дверь',exact=True).click()
@@ -49,8 +49,7 @@ with TemporaryDirectory() as tmp:
   assert '3200' in ''.join(p.locator('#records .entry b').inner_text().split())
   p.locator('#vaultLock').click();expect(p.locator('#sdel-personal-gate')).to_be_visible()
   create(p,'Bob')
-  p.locator('#firstName').fill('Bob')
-  p.locator('#welcomeJobs').get_by_role('button',name='Монтаж дверей',exact=True).click()
+
   p.get_by_role('button',name='История',exact=True).click()
   expect(p.locator('#records .entry')).to_have_count(0)
   p.locator('#vaultLock').click()

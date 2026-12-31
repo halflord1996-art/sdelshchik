@@ -1,4 +1,5 @@
 import { listProfiles, readLegacy, createProfile, unlockProfile, VAULT_PREFIX } from './personal-vault-core.js';
+import { professionCatalog } from './profession-catalog.js';
 import './personal-vault.css';
 
 const boot=document.getElementById('sdel-personal-vault-boot');
@@ -23,7 +24,7 @@ async function start(){
   const lead=document.createElement('a');lead.href='./team.html?open=lead';lead.textContent='Руководитель бригады';
   const links=document.createElement('div');links.className='vault-company-links';links.append(join,lead,link);
   const browserNote=document.createElement('p');browserNote.className='vault-browser-note';
-  browserNote.textContent='Из Telegram или ВКонтакте? До начала работы открой ссылку в Safari или Chrome через меню браузера. Если уже есть записи, сначала сохрани копию JSON и ссылку восстановления мастера (если есть): в разных браузерах данные могут храниться отдельно.';
+  browserNote.textContent='Из Telegram или ВКонтакте? До начала работы открой ссылку в Safari или Chrome. Если уже есть записи, сначала сохрани копию JSON и ссылку восстановления мастера (если есть): в разных браузерах данные могут храниться отдельно.';
   gate.append(h,desc,browserNote,links);
   const form=document.createElement('form');gate.append(form);
   const personalTitle=document.createElement('h2');personalTitle.textContent='Работаю самостоятельно';
@@ -33,8 +34,18 @@ async function start(){
   const status=document.createElement('p');status.setAttribute('aria-live','polite');form.append(status);
   const select=document.createElement('select');select.id='vaultProfile';
   const label=document.createElement('label');label.textContent='Личный профиль';label.htmlFor=select.id;form.append(label,select);
-  const newLabel=document.createElement('label');newLabel.textContent='Имя мастера (видно в списке профилей на этом устройстве)';
-  const name=document.createElement('input');name.id='vaultName';name.maxLength=60;name.autocomplete='given-name';newLabel.append(name);form.append(newLabel);
+  const newLabel=document.createElement('label');newLabel.textContent='Имя мастера (на этом устройстве)';
+  const name=document.createElement('input');name.id='vaultName';name.maxLength=60;name.autocomplete='given-name';name.placeholder='Например, Влад';newLabel.append(name);form.append(newLabel);
+  // Choose exactly one profession before the vault opens. The existing journal
+  // uses these same catalogue labels as storage keys; never change the labels.
+  const professionLabel=document.createElement('label');professionLabel.textContent='Специализация';
+  const profession=document.createElement('select');profession.id='vaultProfession';
+  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Выбери специализацию';placeholder.disabled=true;placeholder.selected=true;profession.append(placeholder);
+  for(const item of Object.values(professionCatalog)){const option=document.createElement('option');option.value=item.title;option.textContent=item.title;profession.append(option)}
+  const other=document.createElement('option');other.value='__custom__';other.textContent='Своё направление';profession.append(other);
+  professionLabel.append(profession);form.append(professionLabel);
+  const customLabel=document.createElement('label');customLabel.textContent='Название направления';
+  const custom=document.createElement('input');custom.id='vaultCustomProfession';custom.maxLength=100;customLabel.append(custom);form.append(customLabel);
   const passwordLabel=document.createElement('label');passwordLabel.textContent='Локальный пароль (от 12 символов)';
   const password=document.createElement('input');password.id='vaultPassword';password.type='password';password.minLength=12;password.maxLength=256;password.required=true;passwordLabel.append(password);form.append(passwordLabel);
   const repeatLabel=document.createElement('label');repeatLabel.textContent='Повторите пароль';const repeat=document.createElement('input');repeat.id='vaultRepeat';repeat.type='password';repeat.minLength=12;repeat.maxLength=256;repeatLabel.append(repeat);form.append(repeatLabel);
@@ -51,23 +62,30 @@ async function start(){
   for(const p of profiles){const option=document.createElement('option');option.value=p.id;option.textContent=p.label;select.append(option)}
   const add=document.createElement('option');add.value='';add.textContent='Создать новый профиль';select.append(add);
   const legacy=readLegacy(localStorage).size;
+  // A first-time visitor has no profile choice to make.
+  label.hidden=select.hidden=profiles.length===0;
   if(legacy)status.textContent='Найден прежний незащищённый журнал. Создайте профиль с переносом, только если он принадлежит вам.';
   if(damaged)status.textContent='Обнаружена повреждённая защищённая копия. Она не будет перезаписана.';
   function fields(){
     const create=!select.value;
     newLabel.hidden=!create;name.required=create;
+    const setup=create&&!legacy;
+    professionLabel.hidden=!setup;profession.required=setup;
+    customLabel.hidden=!setup||profession.value!=='__custom__';custom.required=setup&&profession.value==='__custom__';
     repeatLabel.hidden=!create;repeat.required=create;
     migrateLabel.hidden=!create||!legacy;migrate.required=create&&!!legacy;
-    submit.textContent=create?'Создать локальный профиль':'Открыть личный журнал';
+    submit.textContent=create?(legacy?'Перенести журнал':'Начать работу'):'Открыть личный журнал';
     password.autocomplete=create?'new-password':'current-password';
     repeat.autocomplete='new-password';
   }
-  select.addEventListener('change',fields);fields();
+  select.addEventListener('change',fields);profession.addEventListener('change',fields);fields();
   let activeStore=null;
   form.addEventListener('submit',async e=>{
     e.preventDefault();if(submit.disabled)return;
     const create=!select.value,pass= password.value;
     const profileLabel=create?name.value.trim():profiles.find(p=>p.id===select.value)?.label;
+    const selectedProfession=create&&!legacy?(profession.value==='__custom__'?custom.value.trim():profession.value):null;
+    if(create&&!legacy&&!selectedProfession){status.textContent='Выбери специализацию, чтобы начать работу.';profession.focus();return}
     if(create&&pass!==repeat.value){status.textContent='Пароли не совпадают.';return}
     if(create&&legacy&&!migrate.checked){status.textContent='Подтвердите перенос только если прежний журнал принадлежит вам.';return}
     submit.disabled=true;status.textContent='Открываем защищённый журнал…';
@@ -84,7 +102,7 @@ async function start(){
       // A reopened existing profile never migrates or deletes old plaintext.
       window.__SDEL_PERSONAL_STORE__=activeStore;
       password.value=repeat.value='';
-      gate.remove();main.hidden=false;
+      gate.remove();
       const lock=document.createElement('button');lock.type='button';lock.id='vaultLock';lock.textContent='🔒 Заблокировать личный журнал';
       const header=main.querySelector('h1');header?.after(lock);
       const signalKey=VAULT_PREFIX+':personal-session-signal';
@@ -108,6 +126,10 @@ async function start(){
       const firstName=main.querySelector('#firstName');
       if(firstName&&profileLabel)firstName.value=profileLabel;
       const script=document.createElement('script');script.textContent=boot.textContent;boot.remove();document.body.append(script);
+      // The encrypted store must exist before the first journal write. Do not
+      // force a new profession onto migrated or incomplete existing profiles.
+      if(selectedProfession&&!main.querySelector('#welcome')?.classList.contains('hidden')&&typeof window.openJob==='function')window.openJob(selectedProfession);
+      main.hidden=false;
       dispatchEvent(new Event('sdel-personal-vault-ready'));
     }catch{password.value=repeat.value='';status.textContent='Не удалось открыть журнал. Проверьте пароль и свободное место. Сохранённые данные не изменены.'}
     finally{submit.disabled=false}
