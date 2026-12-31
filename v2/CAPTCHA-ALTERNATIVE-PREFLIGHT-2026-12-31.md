@@ -25,6 +25,7 @@ Next: configure a real free provider account/site key with permission and preser
 ## Observed tests
 
 - Focused captcha unit tests: 10/10 PASS, including eight legacy and two new mocked scenarios.
+- Complete local Node test suite: 281/281 PASS after restoring dependencies with the pinned lockfile. No real provider/browser acceptance inferred.
 - Actual protected hCaptcha login, registration and recovery: BLOCKED (real keys and isolated Auth configuration unavailable).
 - Actual iPhone Turnstile: FAIL (owner report).
 - Actual device offline cold start: not reconfirmed.
