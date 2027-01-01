@@ -900,8 +900,6 @@ for(const [id,works] of Object.entries(additions)){
 // These are individual *published* worker piece-rate examples, not average
 // market wages and not customer-facing tariffs. Never apply without selection.
 export const regionalStarterExamples=Object.freeze([
-  Object.freeze({id:'kaliningrad-plaster',profession:'painting',name:'Гипсовая штукатурка стен',unit:'м²',rate:300,
-    region:'Калининград',date:'2026-04-10',source:'Всем подряд (закрытое объявление)',url:'https://vsem-podryad.ru/request/Калининградская%20область/Штукатурные%20работы/',note:'Способ нанесения не указан; еженедельная оплата, фактическая выплата не наблюдалась.'}),
   Object.freeze({id:'sochi-machine-plaster',profession:'painting',name:'Машинная штукатурка на станции',unit:'м²',rate:450,
     region:'Сочи',date:'2026-08-13',source:'Finder (вакансия)',url:'https://finder.work/vacancies/34940801',note:'Нижняя граница опубликованной вилки 450–500 ₽/м².'}),
   Object.freeze({id:'krasnodar-window',profession:'windows',name:'Монтаж окна ПВХ с отливом и подоконником (комплекс)',unit:'м²',rate:850,

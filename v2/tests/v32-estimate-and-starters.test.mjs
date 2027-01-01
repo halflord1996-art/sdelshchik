@@ -17,10 +17,11 @@ test('21 professions, new keys unique, previous personal labels/units/patterns e
  assert.ok(newPersonalRates('stretch-ceiling').some(r=>r[4]===true));assert.ok(newPersonalRates('stretch-ceiling').some(r=>r[4]===false));
 });
 test('regional samples are explicit and match work/unit; no default prices or cross-regional median',()=>{
- assert.deepEqual(regionalStarterExamples.map(x=>[x.region,x.rate]),[['Калининград',300],['Сочи',450],['Краснодар',850]]);
+ assert.deepEqual(regionalStarterExamples.map(x=>[x.region,x.rate]),[['Сочи',450],['Краснодар',850]]);
  for(const e of regionalStarterExamples)assert.ok(professionCatalog[e.profession].personalWorks.some(w=>w.name===e.name&&w.unit===e.unit));
  assert.equal(starterExamplesForTitle('Монтаж дверей').length,0);
- assert.equal(starterExamplesForTitle('Малярные работы').length,2);
+ assert.equal(starterExamplesForTitle('Малярные работы').length,1);
+ assert.ok(!regionalStarterExamples.some(x=>x.region==='Калининград'||x.id==='kaliningrad-plaster'));
  assert.ok(Object.keys(professionCatalog).flatMap(newPersonalRates).every(r=>r[1]===null));
 });
 const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
@@ -33,19 +34,19 @@ function journal(seed,mode='test'){
  vm.runInContext(script,ctx);return {run:v=>vm.runInContext(v,ctx),saved:()=>JSON.parse(stored.get(key))};
 }
 test('regional starter applied only to chosen exact work after explicit fresh opt-in; other rates blank',()=>{
- const f=journal();f.run("$('firstName').value='QA';openJob('Малярные работы','kaliningrad-plaster')");
- const rows=f.saved().jobs['Малярные работы'];assert.deepEqual(rows.slice(0,1).map(r=>[r[0],r[1],r[3],r[4]]),[['Гипсовая штукатурка стен',300,'м²',true]]);
+ const f=journal();f.run("$('firstName').value='QA';openJob('Малярные работы','sochi-machine-plaster')");
+ const rows=f.saved().jobs['Малярные работы'];assert.deepEqual(rows.slice(0,1).map(r=>[r[0],r[1],r[3],r[4]]),[['Машинная штукатурка на станции',450,'м²',true]]);
  assert.ok(rows.slice(1).every(r=>r[1]===null));
  const unknown=journal();unknown.run("$('firstName').value='QA';openJob('Малярные работы')");assert.ok(unknown.saved().jobs['Малярные работы'].every(r=>r[1]===null));
  const wrong=journal();wrong.run("$('firstName').value='QA';openJob('Окна','kaliningrad-plaster')");assert.ok(Object.values(wrong.saved().jobs).flat().every(r=>r[1]===null));
- const soc=journal();soc.run("$('firstName').value='QA';openJob('Малярные работы','sochi-machine-plaster')");assert.equal(soc.saved().jobs['Малярные работы'][0][1],450);
+ const rejected=journal();rejected.run("$('firstName').value='QA';openJob('Малярные работы','kaliningrad-plaster')");assert.ok(rejected.saved().jobs['Малярные работы'].every(r=>r[1]===null));
 });
 test('existing profile: 800, zero, null, history, payout unchanged; no application of selected starter ID even if manually invoked',()=>{
- const rows=[['Гипсовая штукатурка стен',800,'гипс','м²',false],['Старая нулевая',0,'ноль','шт.',true],['Покраска стен',null,'покраска','м²',true]];
+ const rows=[['Машинная штукатурка на станции',800,'машинная','м²',false],['Старая нулевая',0,'ноль','шт.',true],['Покраска стен',null,'покраска','м²',true]];
  const doorRates=[['Обычная дверь',800,'двер','шт.',true]];
- const records=[{id:1,date:'2026-12-01',job:'Малярные работы',rows:[{n:'Гипсовая штукатурка стен',p:200,q:4,c:1,u:'м²'}]}],payments=[{id:2,date:'2026-12-01',amount:500}];
+ const records=[{id:1,date:'2026-12-01',job:'Малярные работы',rows:[{n:'Машинная штукатурка на станции',p:200,q:4,c:1,u:'м²'}]}],payments=[{id:2,date:'2026-12-01',amount:500}];
  const f=journal({name:'QA',rates:doorRates,jobs:{'Монтаж дверей':doorRates,'Малярные работы':rows},activeJob:'Малярные работы',records,payments,catalogVersion:4});
- f.run("openJob('Малярные работы','kaliningrad-plaster')");
+ f.run("openJob('Малярные работы','sochi-machine-plaster')");
  assert.deepEqual(f.saved().jobs['Малярные работы'],rows);assert.deepEqual(f.saved().rates,doorRates);assert.deepEqual(f.saved().records,records);assert.deepEqual(f.saved().payments,payments);
  f.run("openJob('Электромонтаж','kaliningrad-plaster')");
  assert.ok(f.saved().jobs['Электромонтаж'].every(r=>r[1]===null));

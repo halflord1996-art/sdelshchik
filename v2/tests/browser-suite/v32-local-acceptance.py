@@ -98,15 +98,24 @@ with TemporaryDirectory() as tmp:
       candidates=p.locator('#vaultProfession option').all_text_contents()
       profession=next(x for x in candidates if 'Плит' in x)
      first(p,rel,profession,kind,price,quantity);ctx.close()
-   # Same physical plaster task. Old generic line requires manual price; in
-   # 3.2 the explicit regional line provides the same price and unit.
-   for rel,origin,kind,starter in [('3.1',old_origin,'Штукатурка',None),('3.2',new_origin,'Гипсовая штукатурка стен','Калининград')]:
+   # Same generic line, manual price in both versions: no valid individual
+   # Kaliningrad starter rate. 300 is synthetic test input, NOT market advice.
+   for rel,origin in [('3.1',old_origin),('3.2',new_origin)]:
     ctx=context(browser,origin);p=ctx.new_page();p.goto(origin+'/test-v31/')
-    first(p,rel,'Малярные работы',kind,300,3,starter);ctx.close()
-   ctx=context(browser,new_origin);p=ctx.new_page();p.goto(new_origin+'/test-v31/')
-   p.locator('#vaultProfession').select_option(label='Малярные работы');p.locator('#vaultStarterBox').scroll_into_view_if_needed();screenshots(p,'01-regional-offer')
-   first(p,'3.2','Малярные работы','Машинная штукатурка на станции',450,2,'Сочи')
-   ctx.close()
+    if rel=='3.2':
+     p.locator('#vaultProfession').select_option(label='Малярные работы')
+     assert p.get_by_role('button',name=re.compile('^Начать с ориентиром: Калининград')).count()==0
+     p.reload()
+    saved=first(p,rel,'Малярные работы','Штукатурка',300,3);ctx.close()
+    if rel=='3.2':
+     row=next(r for r in saved['jobs']['Малярные работы'] if r[0]=='Гипсовая штукатурка стен')
+     assert row[1] is None
+   # Same machine plaster task, old generic line manual 450 vs verified Sochi
+   # distinct line accepted with regional button instead of ordinary submit.
+   for rel,origin,kind,starter in [('3.1',old_origin,'Штукатурка',None),('3.2',new_origin,'Машинная штукатурка на станции','Сочи')]:
+    ctx=context(browser,origin);p=ctx.new_page();p.goto(origin+'/test-v31/')
+    if starter:p.locator('#vaultProfession').select_option(label='Малярные работы');p.locator('#vaultStarterBox').scroll_into_view_if_needed();screenshots(p,'01-regional-offer');p.reload()
+    first(p,rel,'Малярные работы',kind,450,3,starter);ctx.close()
    ctx=context(browser,new_origin);p=ctx.new_page()
    p.goto(new_origin+'/test-v31/');expect(p.locator('meta[name=sdel-build-version]')).to_have_attribute('content','3.2')
    first(p,'3.2','Монтаж дверей','Обычная дверь',800,3)

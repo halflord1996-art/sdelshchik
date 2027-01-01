@@ -16,17 +16,17 @@ exec("""with sync_playwright() as pw:
    p.get_by_text('Библиотека профессий и ориентиры',exact=True).click()
    p.get_by_label('Профессия для шаблона',exact=True).select_option('painting')
    work=p.get_by_label('Работа из шаблона',exact=True)
-   work.select_option(label='Гипсовая штукатурка стен · м²')
-   p.get_by_label('Региональный ориентир',exact=True).select_option('kaliningrad-plaster')
+   work.select_option(label='Машинная штукатурка на станции · м²')
+   p.get_by_label('Региональный ориентир',exact=True).select_option('sochi-machine-plaster')
    p.get_by_role('button',name='Подставить в форму' if empty else 'Посмотреть ориентир',exact=True).click()
    assert rpc_calls(p,'v3_catalog_upsert')==[]
    if empty:
-    expect(p.get_by_label('Название работы',exact=True)).to_have_value('Гипсовая штукатурка стен')
+    expect(p.get_by_label('Название работы',exact=True)).to_have_value('Машинная штукатурка на станции')
     expect(p.get_by_label('Единица измерения',exact=True)).to_have_value('м²')
-    expect(p.get_by_label('Расценка, ₽ за единицу',exact=True)).to_have_value('300')
+    expect(p.get_by_label('Расценка, ₽ за единицу',exact=True)).to_have_value('450')
    else:
     expect(p.get_by_label('Название работы',exact=True)).to_have_value('')
-    contains(p,'Калининград · 300 ₽/м²')
+    contains(p,'Сочи · 450 ₽/м²')
    assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
    print('PASS leader template',('empty, explicit draft fields only' if empty else 'existing catalog, read-only reference'),flush=True);c.close()
 """,ns)

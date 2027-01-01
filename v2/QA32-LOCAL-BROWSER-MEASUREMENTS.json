@@ -13,8 +13,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.373,
-      "first_record_s": 0.641,
+      "setup_s": 0.445,
+      "first_record_s": 0.723,
       "earned": 2400
     },
     {
@@ -28,8 +28,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.416,
-      "first_record_s": 0.667,
+      "setup_s": 0.407,
+      "first_record_s": 0.642,
       "earned": 750
     },
     {
@@ -43,8 +43,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.384,
-      "first_record_s": 0.655,
+      "setup_s": 0.352,
+      "first_record_s": 0.571,
       "earned": 1200
     },
     {
@@ -58,8 +58,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.391,
-      "first_record_s": 0.656,
+      "setup_s": 0.389,
+      "first_record_s": 0.626,
       "earned": 800
     },
     {
@@ -73,8 +73,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.366,
-      "first_record_s": 0.612,
+      "setup_s": 0.399,
+      "first_record_s": 0.647,
       "earned": 2400
     },
     {
@@ -88,8 +88,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.352,
-      "first_record_s": 0.587,
+      "setup_s": 0.53,
+      "first_record_s": 0.785,
       "earned": 750
     },
     {
@@ -103,8 +103,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.467,
-      "first_record_s": 0.695,
+      "setup_s": 0.366,
+      "first_record_s": 0.621,
       "earned": 1200
     },
     {
@@ -118,8 +118,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.381,
-      "first_record_s": 0.597,
+      "setup_s": 0.361,
+      "first_record_s": 0.592,
       "earned": 800
     },
     {
@@ -133,24 +133,39 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.399,
-      "first_record_s": 0.658,
+      "setup_s": 0.366,
+      "first_record_s": 0.635,
       "earned": 900
     },
     {
       "type": "first-use",
       "release": "3.2",
       "profession": "Малярные работы",
-      "work": "Гипсовая штукатурка стен",
+      "work": "Штукатурка",
       "condition": "normal",
-      "starter": "Калининград",
+      "starter": null,
       "setup_actions": 5,
-      "actions": 9,
+      "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.378,
-      "first_record_s": 0.611,
+      "setup_s": 0.418,
+      "first_record_s": 0.68,
       "earned": 900
+    },
+    {
+      "type": "first-use",
+      "release": "3.1",
+      "profession": "Малярные работы",
+      "work": "Штукатурка",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.394,
+      "first_record_s": 0.696,
+      "earned": 1350
     },
     {
       "type": "first-use",
@@ -163,9 +178,9 @@
       "actions": 9,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.388,
-      "first_record_s": 0.695,
-      "earned": 900
+      "setup_s": 0.476,
+      "first_record_s": 0.73,
+      "earned": 1350
     },
     {
       "type": "first-use",
@@ -178,8 +193,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.383,
-      "first_record_s": 0.636,
+      "setup_s": 0.46,
+      "first_record_s": 0.927,
       "earned": 2400
     },
     {
@@ -243,8 +258,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.73,
-      "first_record_s": 1.152,
+      "setup_s": 0.506,
+      "first_record_s": 0.747,
       "earned": 420
     },
     {
@@ -258,8 +273,8 @@
       "actions": 9,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.521,
-      "first_record_s": 0.764,
+      "setup_s": 0.391,
+      "first_record_s": 0.627,
       "earned": 1700
     },
     {
@@ -273,8 +288,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.399,
-      "first_record_s": 0.653,
+      "setup_s": 0.929,
+      "first_record_s": 1.325,
       "earned": 1600
     },
     {
@@ -288,8 +303,8 @@
       "actions": 10,
       "required_fields": 4,
       "screens_to_work": 2,
-      "setup_s": 0.391,
-      "first_record_s": 0.723,
+      "setup_s": 0.598,
+      "first_record_s": 1.079,
       "earned": 1600
     },
     {
@@ -396,5 +411,6 @@
       "offline": true,
       "expired_session_closes": true
     }
-  ]
+  ],
+  "correction": "P2: Kaliningrad hint removed; comparison for Sochi 10→9 and manual same line 10→10 re-run."
 }
