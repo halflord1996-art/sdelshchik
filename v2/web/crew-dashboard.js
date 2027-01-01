@@ -276,7 +276,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   dirty=false;refreshChrome();paintSync();
   if(!state){content.replaceChildren(h('section',{},caption(view==='history'?'Корпоративный журнал':'Бригада'),p(loading?'Загружаю данные компании…':'Данные компании не загружены. Обнови данные, чтобы продолжить.'),loading?null:button('Обновить',()=>refresh())));return;}
   if(v3&&company?.enabled===false){content.replaceChildren(companyActivationView());return;}
-  const admin=()=>{const here=ctx;return v3LeaderView({view,ctx,state,company,finance,notifications,h,p,caption,button,label,action,act,rpc,refresh,say,switchView,reportCard,amountText,dayText,manage,exportCompany:()=>exportHistory(true),protectedPayment:offlineV31,paymentNamespace:namespace,paymentCurrent:()=>ctx?.id===here.id&&ctx?.user===here.user&&ctx?.role==='lead'&&verifiedContext&&!expired()&&!offline()});};
+  const admin=()=>{const here=ctx;return v3LeaderView({view,ctx,state,company,finance,notifications,h,p,caption,button,label,action,act,rpc,refresh,say,switchView,reportCard,amountText,dayText,manage,exportCompany:()=>exportHistory(true),paymentNamespace:namespace,paymentCurrent:()=>ctx?.id===here.id&&ctx?.user===here.user&&ctx?.role==='lead'&&verifiedContext&&!expired()&&navigator.onLine!==false});};
   const routes={home:homeView,'leader-home':isLead()?admin:homeView,objects:objectsView,object:objectView,history:historyView,crew:v3&&isLead()?admin:crewView,catalog:v3&&isLead()?admin:masterCatalogView,finance:admin,statistics:statisticsView,drafts:draftsView,notifications:notificationView,editor:editorView,report:reportView};
   content.replaceChildren(routes[view]());
  }

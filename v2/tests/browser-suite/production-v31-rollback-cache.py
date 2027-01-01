@@ -57,6 +57,15 @@ with TemporaryDirectory() as tmp:
     p.wait_for_function("caches.keys().then(ks=>!ks.some(k=>k.startsWith('sdel-pwa:'+location.origin+'/preview/')))",timeout=25000)
     if OLD:p.wait_for_function("navigator.serviceWorker.getRegistration().then(r=>!r)",timeout=25000)
     assert old_tab.url==base+'/preview/' # no forced navigation
+    if not OLD:
+     # The stale controlled page was not reloaded: its original JS could
+     # still try to register a payout. The active rollback worker must reject
+     # the exact production-shaped RPC before network. Browser uses a
+     # blackhole proxy; no outbound request or credential is possible here.
+     blocked=old_tab.evaluate("""async()=>{const r=await fetch('https://qewjvqdjuqjwrxiemjie.supabase.co/rest/v1/rpc/v3_register_payment',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});return [r.status,(await r.json()).code];}""")
+     assert blocked==[409,'P0001'],blocked
+     print('PASS rollback worker prohibits payout from stale controlled tab before network')
+
     assert p.evaluate("caches.keys().then(ks=>ks.some(k=>k.endsWith('/test-v31/:sibling')))")
     # A new tab guarantees a real next navigation, while the old tab remains
     # untouched and the HTTP cache is still fresh.

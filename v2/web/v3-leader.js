@@ -2,7 +2,7 @@
 // the backend remains the authority. No HTML injection or local financial ledger.
 import {priceText,publicKind} from './ledger.js';
 import {actorLabel,objectLabel} from './company-labels.js';
-import {paymentScope,submitProtectedPayment} from './payment-retry.js';
+import {paymentScope,submitProtectedPayment,matchingPaymentCount} from './payment-retry.js';
 
 const arr=x=>Array.isArray(x)?x:[];
 export const displayValue=(x,fallback='—')=>{
@@ -309,21 +309,20 @@ function finance(o){
      const user=who.value,date=paidOn.value;
      if(!user||!members.some(m=>m.user_id===user&&eligible(m))||!date||date>today())throw Error('Выбери мастера с доступным финансовым расчётом и корректную дату выплаты.');
      const args={p_crew:ctx.id,p_user:user,p_amount_kopecks:companyMoney(sum.value,{min:1,max:1_000_000_000_000}),p_paid_on:date,p_method:method.value,p_note:note.value.trim()};
-     if(o.protectedPayment){
-      // Existing sessionStorage key may predate this upgrade in the same tab.
-      // Do not create new legacy digests. The protected reservation saves only
-      // the opaque operation UUID and scope on this device.
-      const legacy=await requestKey(ctx,'payment',args,{existingOnly:true});
-      await submitProtectedPayment({
-       scope:paymentScope(o.paymentNamespace,ctx.user,ctx.id),legacyKey:legacy.value,isCurrent:o.paymentCurrent,
-       confirmRetry:()=>window.confirm('Предыдущая запись выплаты не получила подтверждённого ответа. Проверь историю. Продолжай только если введённые мастер, сумма, дата, способ и комментарий относятся к той же выплате. Повторить прежнюю отправку?'),
-       confirmConflict:()=>window.confirm('Сервер подтверждает, что прежний номер уже принадлежит сохранённой выплате с другими данными. Новая выплата не записана. Если ты уже проверил историю и прежняя операция учтена, отметь её завершённой. Иначе нажми «Отмена» и проверь историю.'),
-       send:key=>rpc('v3_register_payment',{...args,p_key:key},ctx.user),onResolved:legacy.done
-      });
-     }else{
-      const key=await requestKey(ctx,'payment',args);
-      await rpc('v3_register_payment',{...args,p_key:key.value},ctx.user);key.done();
-     }
+     // All compatible V3 clients use the same durable payout protocol, not
+     // only V3.1's protected offline journal. A rollback-shaped V3 client may
+     // have an unresolved V3.1 operation in the shared production namespace.
+     const legacy=await requestKey(ctx,'payment',args,{existingOnly:true});
+     await submitProtectedPayment({
+      scope:paymentScope(o.paymentNamespace,ctx.user,ctx.id),legacyKey:legacy.value,isCurrent:o.paymentCurrent,
+      confirmRetry:submitted=>window.confirm(submitted?
+       'Предыдущая запись выплаты не получила подтверждённого ответа. Проверь историю. Продолжай только если введённые мастер, сумма, дата, способ и комментарий относятся к той же выплате. Повторить прежнюю отправку?':
+       'Другая вкладка или прежняя попытка уже готовила выплату. Продолжить проверку именно этой операции?'),
+      loadMatches:async()=>matchingPaymentCount(await rpc('v3_finance_state',{p_crew:ctx.id},ctx.user),args),
+      confirmDuplicate:count=>window.confirm('В актуальной истории уже есть совпадающие выплаты (получатель, дата и сумма): '+count+'. Создать ЕЩЁ ОДНУ отдельную выплату? Нажми «OK» только если деньги действительно отправлялись ещё раз.'),
+      confirmConflict:()=>window.confirm('Сервер подтверждает, что прежний номер уже принадлежит сохранённой выплате с другими данными. Новая выплата не записана. Если ты уже проверил историю и прежняя операция учтена, отметь её завершённой. Иначе нажми «Отмена» и проверь историю.'),
+      send:key=>rpc('v3_register_payment',{...args,p_key:key},ctx.user),onResolved:legacy.done
+     });
      sum.value='';note.value='';payPreview();
     },'Выплата записана. Мастер получит уведомление.'));
   return payDetail;
