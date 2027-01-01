@@ -1,6 +1,7 @@
 import { listProfiles, readLegacy, createProfile, unlockProfile, VAULT_PREFIX } from './personal-vault-core.js';
-import { professionCatalog } from './profession-catalog.js';
+import { professionCatalog, starterExamplesForTitle } from './profession-catalog.js';
 import './personal-vault.css';
+import {personalEstimatePrices,openEarningsEstimate} from './earnings-estimate.js';
 
 const boot=document.getElementById('sdel-personal-vault-boot');
 const main=document.querySelector('main');
@@ -44,6 +45,24 @@ async function start(){
   for(const item of Object.values(professionCatalog)){const option=document.createElement('option');option.value=item.title;option.textContent=item.title;profession.append(option)}
   const other=document.createElement('option');other.value='__custom__';other.textContent='Своё направление';profession.append(other);
   professionLabel.append(profession);form.append(professionLabel);
+  // Optional explicit regional example, not a universal or automatic wage.
+  // Use a second submit choice rather than another mandatory screen.
+  const starterBox=document.createElement('div');starterBox.id='vaultStarterBox';starterBox.className='vault-starter';
+  const starterNote=document.createElement('p');starterNote.textContent='Ориентир для конкретного региона и работы; не средняя цена. Можно начать без цен.';
+  const starterChoices=document.createElement('div');starterBox.append(starterNote,starterChoices);
+  let chosenStarter=null;
+  function starterFields(setup){
+    chosenStarter=null;starterChoices.replaceChildren();
+    const choices=setup?starterExamplesForTitle(profession.value):[];
+    starterBox.hidden=!choices.length;
+    for(const x of choices){
+      const button=document.createElement('button');button.type='button';button.textContent='Начать с ориентиром: '+x.region+' · '+x.rate+' ₽/'+x.unit;
+      button.setAttribute('aria-label','Начать с ориентиром: '+x.region+' · '+x.name+' · '+x.rate+' ₽/'+x.unit);
+      const details=document.createElement('details');details.className='vault-starter-source';const summary=document.createElement('summary');summary.textContent=x.name;details.append(summary,document.createTextNode(x.date+' · '+x.note+' '));const link=document.createElement('a');link.href=x.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=x.source;details.append(link);
+      button.addEventListener('click',()=>{chosenStarter=x.id;form.requestSubmit(submit);chosenStarter=null;});
+      starterChoices.append(button,details);
+    }
+  }
   const customLabel=document.createElement('label');customLabel.textContent='Название направления';
   const custom=document.createElement('input');custom.id='vaultCustomProfession';custom.maxLength=100;customLabel.append(custom);form.append(customLabel);
   const passwordLabel=document.createElement('label');passwordLabel.textContent='Локальный пароль (от 12 символов)';
@@ -56,7 +75,7 @@ async function start(){
   hint.append(warning,document.createTextNode(' Пароль и копию JSON храни отдельно.'));
   password.setAttribute('aria-describedby',hint.id);
   repeat.setAttribute('aria-describedby',hint.id);
-  form.append(hint);
+  form.append(hint,starterBox);
   const submit=document.createElement('button');submit.type='submit';submit.id='vaultSubmit';submit.className='primary';form.append(submit);
   const {profiles,damaged}=listProfiles(localStorage);
   for(const p of profiles){const option=document.createElement('option');option.value=p.id;option.textContent=p.label;select.append(option)}
@@ -74,7 +93,8 @@ async function start(){
     customLabel.hidden=!setup||profession.value!=='__custom__';custom.required=setup&&profession.value==='__custom__';
     repeatLabel.hidden=!create;repeat.required=create;
     migrateLabel.hidden=!create||!legacy;migrate.required=create&&!!legacy;
-    submit.textContent=create?(legacy?'Перенести журнал':'Начать работу'):'Открыть личный журнал';
+    submit.textContent=create?(legacy?'Перенести журнал':starterExamplesForTitle(profession.value).length?'Начать без цен':'Начать работу'):'Открыть личный журнал';
+    starterFields(setup);
     password.autocomplete=create?'new-password':'current-password';
     repeat.autocomplete='new-password';
   }
@@ -82,7 +102,7 @@ async function start(){
   let activeStore=null;
   form.addEventListener('submit',async e=>{
     e.preventDefault();if(submit.disabled)return;
-    const create=!select.value,pass= password.value;
+    const create=!select.value,pass= password.value,selectedStarter=chosenStarter;
     const profileLabel=create?name.value.trim():profiles.find(p=>p.id===select.value)?.label;
     const selectedProfession=create&&!legacy?(profession.value==='__custom__'?custom.value.trim():profession.value):null;
     if(create&&!legacy&&!selectedProfession){status.textContent='Выбери специализацию, чтобы начать работу.';profession.focus();return}
@@ -107,7 +127,7 @@ async function start(){
       const header=main.querySelector('h1');header?.after(lock);
       const signalKey=VAULT_PREFIX+':personal-session-signal';
       const marker=crypto.randomUUID();
-      const close=()=>{ main.hidden=true;for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();activeStore?.lock();delete window.__SDEL_PERSONAL_STORE__;location.reload() };
+      let estimate=null;const close=()=>{ estimate?.close();main.hidden=true;for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();activeStore?.lock();delete window.__SDEL_PERSONAL_STORE__;location.reload() };
       try{localStorage.setItem(signalKey,marker)}catch{/* Ciphertext protects locked profiles; full storage may prevent the extra tab signal. */}
       addEventListener('storage',e=>{if(e.key===signalKey&&e.newValue!==marker)close()});
       // A new unlock in another tab also locks this one when it becomes visible.
@@ -128,7 +148,16 @@ async function start(){
       const script=document.createElement('script');script.textContent=boot.textContent;boot.remove();document.body.append(script);
       // The encrypted store must exist before the first journal write. Do not
       // force a new profession onto migrated or incomplete existing profiles.
-      if(selectedProfession&&!main.querySelector('#welcome')?.classList.contains('hidden')&&typeof window.openJob==='function')window.openJob(selectedProfession);
+      if(selectedProfession&&!main.querySelector('#welcome')?.classList.contains('hidden')&&typeof window.openJob==='function')window.openJob(selectedProfession,selectedStarter);
+      const estimateButton=main.querySelector('#openPersonalEstimate');
+      if(estimateButton){
+        window.sdelPersonalEstimate=jobs=>{
+          estimate?.close();
+          const store=activeStore;
+          estimate=openEarningsEstimate(personalEstimatePrices(jobs),{authorized:()=>!!store&&activeStore===store&&window.__SDEL_PERSONAL_STORE__===store&&!main.hidden,source:'Личный прайс'});
+        };
+        estimateButton.hidden=false;
+      }
       main.hidden=false;
       dispatchEvent(new Event('sdel-personal-vault-ready'));
     }catch{password.value=repeat.value='';status.textContent='Не удалось открыть журнал. Проверьте пароль и свободное место. Сохранённые данные не изменены.'}

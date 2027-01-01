@@ -32,3 +32,8 @@
  #sdel-personal-gate .vault-password-warning{padding-block:4px;margin-top:5px}
  #sdel-personal-gate button{margin-top:5px}
 }
+
+#sdel-personal-gate .vault-starter{margin-top:5px;padding:6px;border:1px solid var(--theme-border,#8ca396);border-radius:8px}
+#sdel-personal-gate .vault-starter p{font-size:.875rem;line-height:1.3;margin:4px 0;overflow-wrap:anywhere}
+#sdel-personal-gate .vault-starter button{font-weight:600}
+#sdel-personal-gate .vault-starter a{color:var(--theme-link,#245e3c)}

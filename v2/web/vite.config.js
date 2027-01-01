@@ -14,14 +14,18 @@ export default defineConfig(({mode})=>{
   ? {VITE_PRODUCTION_SUPABASE_URL:env.VITE_PRODUCTION_SUPABASE_URL,VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY}
   : {VITE_SUPABASE_URL:env.VITE_SUPABASE_URL,VITE_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY};
  const version=profile==='production-v31'?'3.1':'3.0';
+ const candidate=profile==='test-v31'&&env.VITE_SDEL_CANDIDATE_VERSION==='3.2';
+ if(env.VITE_SDEL_CANDIDATE_VERSION&&!candidate)throw Error('Кандидат 3.2 разрешён только на изолированном тестовом профиле.');
+ if(candidate&&(env.VITE_SUPABASE_URL||env.VITE_SUPABASE_PUBLISHABLE_KEY||env.VITE_HCAPTCHA_SITE_KEY||env.VITE_TURNSTILE_SITE_KEY))throw Error('Локальный кандидат 3.2 собирается только без подключений к Supabase и CAPTCHA.');
+ const testVersion=profile==='test-v31'?(candidate?'3.2':'3.1'):'3.0';
  const selected={VITE_SDELSHCHIK_PROFILE:profile,...captchaBuildEnv(env,profile),...deploy};
  const canonical=profile==='test-v31'?TEST_V31_SITE:profile==='test-v3'?TEST_V3_SITE:PRODUCTION_SITE;
  releaseConfig(selected,canonical+'team.html');
  return {base:'./',define:{__SDEL_RUNTIME_CONFIG__:JSON.stringify(selected)},
   plugins:[{name:'release-title',transformIndexHtml(html){if(['test-v3','test-v31'].includes(profile))return html
-   .replace(/<title>[^<]*<\/title>/,'<title>Сдельщик '+(profile==='test-v31'?'3.1':'3.0')+' · Тест</title><meta name="sdel-release" content="'+profile+'">')
-   .replace('<h1>Сдельщик 2.0</h1>','<h1>Сдельщик '+(profile==='test-v31'?'3.1':'3.0')+'</h1>')
-   .replace('⚒ Сдельщик</h1>','⚒ Сдельщик '+(profile==='test-v31'?'3.1':'3.0')+' · Тест</h1>')
+   .replace(/<title>[^<]*<\/title>/,'<title>Сдельщик '+testVersion+' · Тест</title><meta name="sdel-release" content="'+profile+'">'+(candidate?'<meta name="sdel-build-version" content="3.2">':''))
+   .replace('<h1>Сдельщик 2.0</h1>','<h1>Сдельщик '+testVersion+'</h1>')
+   .replace('⚒ Сдельщик</h1>','⚒ Сдельщик '+testVersion+' · Тест</h1>')
    .replaceAll('Вступить по коду</a>','Вступить по приглашению</a>');
    if(['production-v3','production-v31'].includes(profile))return html
    .replace(/<title>([^<]*)<\/title>/,(_match,title)=>'<title>'+title.replace(' · Тест','').replace('Сдельщик 2.0','Сдельщик '+version)+'</title><meta name="sdel-release" content="'+profile+'">')

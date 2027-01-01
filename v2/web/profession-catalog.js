@@ -804,11 +804,118 @@ export const professionCatalog = {
   }
 };
 
+// 3.2 additions are append-only. Existing identifiers, units and legacy migration
+// templates remain unchanged. New secondary positions are not preselected in the
+// quick-work list; the existing price list and work selector still contain them.
+const additions = {
+  doors: [
+    ['Установка скрытой коробки','шт.'],['Монтаж скрытых петель','шт.'],
+    ['Монтаж раздвижной двери','шт.'],['Регулировка двери','шт.'],
+    ['Распаковка двери','шт.'],['Монтаж наличников','комплект'],
+    ['Монтаж доборов','комплект'],['Расширение дверного проёма','м'],
+    ['Подрезка дверного полотна','шт.']
+  ],
+  electric: [
+    ['Штробление бетона','м'],['Штробление кирпича','м'],
+    ['Кабель в штробе','м'],['Кабель по потолку','м'],['Монтаж кабельного лотка','м'],
+    ['Сверление отверстий под электрику','шт.'],['Монтаж модуля щита','модуль'],
+    ['Монтаж камеры','шт.'],['Обжим коннектора','шт.'],['Сетевая розетка','порт'],
+    ['Коммутация сети','порт'],['Наладка слаботочной системы','система']
+  ],
+  painting: [
+    ['Гипсовая штукатурка стен','м²'],['Машинная штукатурка на станции','м²'],
+    ['Цементная штукатурка','м²'],['Декоративная штукатурка','м²'],
+    ['Базовая шпаклёвка','м²'],['Финишная шпаклёвка','м²'],
+    ['Укрытие поверхностей','м²'],['Монтаж молдинга','м'],
+    ['Обои с подгонкой рисунка','м²'],['Стеклообои','м²'],
+    ['Фотообои','м²'],['Удаление обоев','м²']
+  ],
+  tile: [
+    ['Плитка на стенах','м²'],['Плитка на полу','м²'],
+    ['Крупноформатная плитка','м²'],['Эпоксидная затирка','м²'],['Облицовка ступени','шт.']
+  ],
+  plumbing: [
+    ['Точка ХВС/ГВС (разводка)','точка'],['Точка канализации (отвод)','точка'],
+    ['Тёплый водяной пол','м²'],['Демонтаж трубы','м'],['Монтаж стояка','шт.'],
+    ['Врезка в трубопровод','шт.'],['Монтаж фитинга','шт.'],['Изоляция труб','м']
+  ],
+  drywall: [
+    ['Шумоизоляция перегородки','м²'],['Короб из ГКЛ','м'],['Откос из ГКЛ','м'],
+    ['Ниша из ГКЛ','шт.'],['Ревизионный люк','шт.'],['Усиление каркаса','шт.'],
+    ['Обшивка ГКЛ в два слоя (комплекс)','м²']
+  ],
+  masonry: [
+    ['Кладка газобетона','м³'],['Кладка облицовочного кирпича','м²'],
+    ['Монтаж армопояса','м'],['Расшивка швов кладки','м²']
+  ],
+  roof: [
+    ['Монтаж стропил','м²'],['Пароизоляция кровли','м²'],['Монтаж металлочерепицы','м²'],
+    ['Монтаж фальцевой кровли','м²'],['Конёк','м'],['Ендова','м'],
+    ['Кровельное примыкание','м'],['Подшивка свеса','м'],['Мансардное окно','шт.']
+  ],
+  welding: [
+    ['Стальной сварной шов','м'],['Шов нержавеющей стали','м'],['Алюминиевый шов','см'],
+    ['Сварной стык трубы','шт.'],['Сборка металлоконструкций','т']
+  ],
+  windows: [
+    ['Монтаж окна ПВХ с отливом и подоконником (комплекс)','м²'],
+    ['Остекление','м²'],['Монтаж отлива','м'],['Регулировка створки','шт.'],
+    ['Монтаж москитной сетки','шт.'],['Герметизация оконного шва','м']
+  ],
+  ventilation: [
+    ['Монтаж сплит-системы','шт.'],['Прокладка трассы кондиционера','м'],
+    ['Прямоугольный воздуховод','м²'],['Обслуживание кондиционера','шт.'],
+    ['Пусконаладка вентиляции','система']
+  ],
+  facade: [
+    ['Армирование фасада','м²'],['Базовый слой фасада','м²'],['Монтаж фасадной подсистемы','м²'],
+    ['Фасадный откос','м'],['Фасадный отлив','м'],['Фасонный элемент','м'],['Фасадный кронштейн','шт.']
+  ],
+  floor: [
+    ['Кварцвинил клеевой','м²'],['Кварцвинил замковый','м²'],['Наливной пол','м²'],
+    ['Пароизоляция пола','м²'],['Демонтаж напольного покрытия','м²'],['Монтаж порога','шт.']
+  ],
+  'stretch-ceiling': [
+    ['Монтаж натяжного полотна','м²'],['Монтаж потолочного багета','м'],
+    ['Декоративная вставка потолка','м'],['Монтаж потолочного светильника','шт.'],
+    ['Монтаж люстры','шт.'],['Закладная потолка','шт.'],['Обвод трубы','шт.'],
+    ['Дополнительный угол потолка','шт.'],['Скрытый карниз','м'],
+    ['Световая линия потолка','м'],['Монтаж сложного потолочного профиля','м'],
+    ['Демонтаж натяжного полотна','м²']
+  ]
+};
+const oldIds=Object.keys(professionCatalog);
+export const legacyKindCounts=Object.freeze(Object.fromEntries(oldIds.map(id=>[id,professionCatalog[id].kinds.length])));
+professionCatalog['stretch-ceiling']={title:'Натяжные потолки',icon:'grid',kinds:[],personalWorks:[]};
+for(const [id,works] of Object.entries(additions)){
+  const item=professionCatalog[id];
+  for(const [i,[name,unit]] of works.entries()){
+    item.personalWorks.push({name,unit,addedIn32:true,quick:id==='stretch-ceiling'&&i<4});
+    const kind=unit==='шт.'?name:name+', '+unit;
+    if(Object.values(professionCatalog).some(d=>d.kinds.includes(kind)))throw Error('Duplicate 3.2 work key: '+kind);
+    item.kinds.push(kind);
+  }
+}
+
+// These are individual *published* worker piece-rate examples, not average
+// market wages and not customer-facing tariffs. Never apply without selection.
+export const regionalStarterExamples=Object.freeze([
+  Object.freeze({id:'kaliningrad-plaster',profession:'painting',name:'Гипсовая штукатурка стен',unit:'м²',rate:300,
+    region:'Калининград',date:'2026-04-10',source:'Всем подряд (закрытое объявление)',url:'https://vsem-podryad.ru/request/Калининградская%20область/Штукатурные%20работы/',note:'Способ нанесения не указан; еженедельная оплата, фактическая выплата не наблюдалась.'}),
+  Object.freeze({id:'sochi-machine-plaster',profession:'painting',name:'Машинная штукатурка на станции',unit:'м²',rate:450,
+    region:'Сочи',date:'2026-08-13',source:'Finder (вакансия)',url:'https://finder.work/vacancies/34940801',note:'Нижняя граница опубликованной вилки 450–500 ₽/м².'}),
+  Object.freeze({id:'krasnodar-window',profession:'windows',name:'Монтаж окна ПВХ с отливом и подоконником (комплекс)',unit:'м²',rate:850,
+    region:'Краснодар',date:'2026-10-22',source:'DOGMA / DreamJob (архив вакансии)',url:'https://dreamjob.ru/employers/110977/vakansii/138741105',note:'Только комплекс по площади; не цена обычной установки окна за штуку.'})
+]);
+export function starterExamplesForTitle(title){
+  return regionalStarterExamples.filter(x=>professionCatalog[x.profession]?.title===title);
+}
+
 // Свежие экземпляры: правка личного прайса не должна менять шаблон либо другой профиль.
 const personalPattern = name => Array.from(name.toLowerCase()).map(c=>'.*+?^$(){}[]|\\'.includes(c)?'\\'+c:c).join('');
 export const newPersonalRates = id => (Object.hasOwn(professionCatalog,id)?professionCatalog[id].personalWorks:[])
- .map(work=>[work.name,null,work.legacyPattern??personalPattern(work.name),work.unit,true]);
+ .map(work=>[work.name,null,work.legacyPattern??personalPattern(work.name),work.unit,work.quick!==false]);
 export const personalTemplates = () => Object.fromEntries(Object.entries(professionCatalog)
- .filter(([id])=>id!=='doors').map(([,d])=>[d.title,d.personalWorks.map(({name,unit})=>[name,unit])]));
+ .filter(([id])=>id!=='doors').map(([,d])=>[d.title,d.personalWorks.map(({name,unit,addedIn32,quick})=>addedIn32?[name,unit,quick===true,'v32']:[name,unit])]));
 export const crewDirections = () => Object.fromEntries(Object.entries(professionCatalog)
  .map(([id,{title,icon,kinds}])=>[id,{title,icon,kinds:[...kinds]}]));

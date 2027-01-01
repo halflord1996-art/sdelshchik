@@ -1,9 +1,9 @@
 // Keep the legacy inline journal and its direct HTML harness usable without a bundler.
 // Run node scripts/update-profession-catalog.mjs after changing the shared catalog.
 import {readFileSync,writeFileSync} from 'node:fs';
-import {newPersonalRates,personalTemplates} from '../web/profession-catalog.js';
+import {newPersonalRates,personalTemplates,regionalStarterExamples,professionCatalog} from '../web/profession-catalog.js';
 const file=new URL('../web/index.html',import.meta.url), src=readFileSync(file,'utf8');
-const replacements=[['door rates','const initial='+JSON.stringify(newPersonalRates('doors'))+';'],['personal templates','templates='+JSON.stringify(personalTemplates())+';']];
+const replacements=[['door rates','const initial='+JSON.stringify(newPersonalRates('doors'))+';'],['personal templates','templates='+JSON.stringify(personalTemplates())+';'],['regional starters','const starterExamples='+JSON.stringify(regionalStarterExamples.map(x=>({...x,title:professionCatalog[x.profession].title})))+';']];
 let next=src;
 for(const [marker,body] of replacements){
  const start=`/* BEGIN GENERATED: ${marker} */`, end=`/* END GENERATED: ${marker} */`;

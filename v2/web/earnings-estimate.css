@@ -1,0 +1,22 @@
+.sdel-estimate{box-sizing:border-box;width:min(560px,calc(100% - 12px));max-width:none;max-height:calc(100vh - 12px);max-height:calc(100dvh - 12px);overflow:auto;padding:12px;border:1px solid var(--theme-border,#8ca396);border-radius:12px;background:var(--theme-panel,#f9fbf9);color:var(--theme-text,#14231b);overflow-wrap:anywhere}
+.sdel-estimate::backdrop{background:#0008}
+.sdel-estimate *{box-sizing:border-box;min-width:0}
+.sdel-estimate h2{flex:1 1 150px;margin:0;font-size:1.25rem;line-height:1.15}
+.sdel-estimate button,.sdel-estimate input,.sdel-estimate select{min-height:44px;font-size:1rem;max-width:100%;padding:7px}
+.sdel-estimate input,.sdel-estimate select{display:block;width:100%;margin:4px 0;border:1px solid var(--theme-border,#8ca396);border-radius:8px;background:var(--theme-field,#f1f5f1);color:var(--theme-text,#14231b)}
+.sdel-estimate button{border:1px solid var(--theme-border,#8ca396);border-radius:8px;background:var(--theme-secondary,#e4efe1);color:var(--theme-link,#245e3c)}
+.sdel-estimate .estimate-head,.sdel-estimate .estimate-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+.sdel-estimate .estimate-note{font-size:.875rem;color:var(--theme-muted,#52665a);line-height:1.35;margin:6px 0}
+.sdel-estimate .estimate-note:empty{display:none}
+.sdel-estimate .estimate-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;border-top:1px solid var(--theme-border,#8ca396);padding:10px 0}
+.sdel-estimate label{display:block;margin:0;font-size:.875rem;line-height:1.25}
+.sdel-estimate .estimate-line label:first-child,.sdel-estimate .estimate-line p{grid-column:1/-1}
+.sdel-estimate .estimate-line button{align-self:end;margin-bottom:4px}
+.sdel-estimate .estimate-people{display:block;margin-top:12px}
+.sdel-estimate .estimate-total{position:sticky;top:0;z-index:1;margin:8px 0;background:var(--theme-secondary,#e4efe1);border-radius:8px;padding:10px}
+.sdel-estimate .estimate-total p{margin:0}
+.sdel-estimate .estimate-total strong{font-size:1.4rem}
+.sdel-estimate .estimate-shares{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:4px;margin:6px 0 0;padding:0;list-style:none;font-size:.875rem}
+@media(max-height:420px){.sdel-estimate .estimate-total{position:static}}
+.sdel-estimate :focus-visible{outline:3px solid var(--theme-focus,#885b10);outline-offset:2px}
+#openPersonalEstimate{margin:8px 0 0;min-height:44px;width:100%}

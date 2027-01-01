@@ -1,0 +1,400 @@
+{
+  "browser": "Chromium 143.0.7499.0 headless (npm @sparticuz/chromium 143.0.4, integrity checked)",
+  "conditions": "actual local browser; synthetic personal profiles; corporate intercepted authorized fixtures, not hosted Auth or real device",
+  "results": [
+    {
+      "type": "first-use",
+      "release": "3.1",
+      "profession": "Монтаж дверей",
+      "work": "Обычная дверь",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.373,
+      "first_record_s": 0.641,
+      "earned": 2400
+    },
+    {
+      "type": "first-use",
+      "release": "3.1",
+      "profession": "Электромонтаж",
+      "work": "Розетка",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.416,
+      "first_record_s": 0.667,
+      "earned": 750
+    },
+    {
+      "type": "first-use",
+      "release": "3.1",
+      "profession": "Сантехника",
+      "work": "Монтаж смесителя",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.384,
+      "first_record_s": 0.655,
+      "earned": 1200
+    },
+    {
+      "type": "first-use",
+      "release": "3.1",
+      "profession": "Плиточные работы",
+      "work": "Укладка плитки",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.391,
+      "first_record_s": 0.656,
+      "earned": 800
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Монтаж дверей",
+      "work": "Обычная дверь",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.366,
+      "first_record_s": 0.612,
+      "earned": 2400
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Электромонтаж",
+      "work": "Розетка",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.352,
+      "first_record_s": 0.587,
+      "earned": 750
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Сантехника",
+      "work": "Монтаж смесителя",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.467,
+      "first_record_s": 0.695,
+      "earned": 1200
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Плиточные работы",
+      "work": "Укладка плитки",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.381,
+      "first_record_s": 0.597,
+      "earned": 800
+    },
+    {
+      "type": "first-use",
+      "release": "3.1",
+      "profession": "Малярные работы",
+      "work": "Штукатурка",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.399,
+      "first_record_s": 0.658,
+      "earned": 900
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Малярные работы",
+      "work": "Гипсовая штукатурка стен",
+      "condition": "normal",
+      "starter": "Калининград",
+      "setup_actions": 5,
+      "actions": 9,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.378,
+      "first_record_s": 0.611,
+      "earned": 900
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Малярные работы",
+      "work": "Машинная штукатурка на станции",
+      "condition": "normal",
+      "starter": "Сочи",
+      "setup_actions": 5,
+      "actions": 9,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.388,
+      "first_record_s": 0.695,
+      "earned": 900
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Монтаж дверей",
+      "work": "Обычная дверь",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.383,
+      "first_record_s": 0.636,
+      "earned": 2400
+    },
+    {
+      "type": "geometry",
+      "role": "personal",
+      "checks": 28,
+      "themes": [
+        "green",
+        "light",
+        "dark",
+        "emerald"
+      ],
+      "sizes": [
+        [
+          320,
+          568
+        ],
+        [
+          360,
+          800
+        ],
+        [
+          375,
+          812
+        ],
+        [
+          390,
+          844
+        ],
+        [
+          430,
+          932
+        ],
+        [
+          1366,
+          900
+        ],
+        [
+          320,
+          300
+        ]
+      ],
+      "result": "PASS"
+    },
+    {
+      "type": "personal-estimate",
+      "result": "PASS",
+      "storage_byte_equal": true,
+      "calculator_network_requests": 0,
+      "offline": true,
+      "close_lock_reload": true
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Натяжные потолки",
+      "work": "Монтаж натяжного полотна",
+      "condition": "normal",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.73,
+      "first_record_s": 1.152,
+      "earned": 420
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Монтаж окон",
+      "work": "Монтаж окна ПВХ с отливом и подоконником (комплекс)",
+      "condition": "normal",
+      "starter": "Краснодар",
+      "setup_actions": 5,
+      "actions": 9,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.521,
+      "first_record_s": 0.764,
+      "earned": 1700
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Монтаж дверей",
+      "work": "Обычная дверь",
+      "condition": "slow",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.399,
+      "first_record_s": 0.653,
+      "earned": 1600
+    },
+    {
+      "type": "first-use",
+      "release": "3.2",
+      "profession": "Монтаж дверей",
+      "work": "Обычная дверь",
+      "condition": "warm-offline",
+      "starter": null,
+      "setup_actions": 5,
+      "actions": 10,
+      "required_fields": 4,
+      "screens_to_work": 2,
+      "setup_s": 0.391,
+      "first_record_s": 0.723,
+      "earned": 1600
+    },
+    {
+      "type": "geometry",
+      "role": "master",
+      "checks": 28,
+      "themes": [
+        "green",
+        "light",
+        "dark",
+        "emerald"
+      ],
+      "sizes": [
+        [
+          320,
+          568
+        ],
+        [
+          360,
+          800
+        ],
+        [
+          375,
+          812
+        ],
+        [
+          390,
+          844
+        ],
+        [
+          430,
+          932
+        ],
+        [
+          1366,
+          900
+        ],
+        [
+          320,
+          300
+        ]
+      ],
+      "result": "PASS"
+    },
+    {
+      "type": "corporate-estimate",
+      "role": "master",
+      "result": "PASS",
+      "no_rpc": true,
+      "no_network": true,
+      "no_storage": true,
+      "offline": true,
+      "expired_session_closes": true
+    },
+    {
+      "type": "geometry",
+      "role": "lead",
+      "checks": 28,
+      "themes": [
+        "green",
+        "light",
+        "dark",
+        "emerald"
+      ],
+      "sizes": [
+        [
+          320,
+          568
+        ],
+        [
+          360,
+          800
+        ],
+        [
+          375,
+          812
+        ],
+        [
+          390,
+          844
+        ],
+        [
+          430,
+          932
+        ],
+        [
+          1366,
+          900
+        ],
+        [
+          320,
+          300
+        ]
+      ],
+      "result": "PASS"
+    },
+    {
+      "type": "corporate-estimate",
+      "role": "lead",
+      "result": "PASS",
+      "no_rpc": true,
+      "no_network": true,
+      "no_storage": true,
+      "offline": true,
+      "expired_session_closes": true
+    }
+  ]
+}

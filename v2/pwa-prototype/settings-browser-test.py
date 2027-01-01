@@ -32,7 +32,8 @@ with TemporaryDirectory() as tmp:
         page.get_by_role('button',name='Настройки',exact=True).click()
         d=page.locator('#sdel-settings-dialog')
         expect(d).to_be_visible()
-        expect(d.get_by_text('Сдельщик 3.1 · тестовая версия')).to_be_visible()
+        version=page.locator('meta[name=sdel-build-version]').get_attribute('content') if page.locator('meta[name=sdel-build-version]').count() else '3.1'
+        expect(d.get_by_text(f'Сдельщик {version} · тестовая версия')).to_be_visible()
         expect(d.get_by_role('link',name='Помочь улучшить приложение')).to_be_visible()
         expect(d.get_by_role('link',name='Восстановить доступ мастера')).to_have_attribute('href','./team.html?open=join&access=recover')
         expect(d.locator('[data-sdel-install-action]')).to_be_visible()

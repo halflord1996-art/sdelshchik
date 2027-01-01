@@ -1,5 +1,6 @@
 // Leader/company views. All permission-sensitive reads and writes use V3 RPCs;
 // the backend remains the authority. No HTML injection or local financial ledger.
+import {professionCatalog,starterExamplesForTitle} from './profession-catalog.js';
 import {priceText,publicKind} from './ledger.js';
 import {actorLabel,objectLabel} from './company-labels.js';
 import {paymentScope,submitProtectedPayment,matchingPaymentCount} from './payment-retry.js';
@@ -157,6 +158,7 @@ function overview(o){
    button('Мастера',()=>switchView('crew')),
    button('Прайс компании',()=>switchView('catalog')),
    button('Финансы',()=>switchView('finance'))),
+  o.showEstimate?button('Прикинуть заработок',o.showEstimate,'quiet crew-wide'):null,
   h('h3',{},'Активные объекты'),
   ...active.slice(0,6).map(object=>button(objectLabel(object,state.objects)+' · записей сегодня: '+thisDay.filter(r=>r.object_id===object.id).length,()=>switchView('object',object.id),'crew-object-button')),
   active.length?button('Все объекты',()=>switchView('objects'),'quiet'):p('Создай первый объект.'),
@@ -237,6 +239,36 @@ function catalog(o){
  const leader=ctx.role==='lead',kind=h('input',{required:true,maxlength:'100',placeholder:'Например, Монтаж двери'}),
   unit=h('input',{required:true,maxlength:'20',value:'шт.'}),rate=h('input',{...moneyFields,'aria-describedby':'v3-price-help'}),
   category=h('input',{maxlength:'80',placeholder:'Например, Монтаж'});
+ const templateProfession=h('select',{'aria-label':'Профессия для шаблона'},h('option',{value:''},'Выбери профессию'),...Object.entries(professionCatalog).map(([id,d])=>h('option',{value:id},d.title)));
+ const templateWork=h('select',{'aria-label':'Работа из шаблона'});
+ const templateRegion=h('select',{'aria-label':'Региональный ориентир'});
+ const templateNote=p('Справочник работ. Общая и подробная позиции — варианты: не учитывай одну работу дважды. Ничего не сохраняется автоматически.','crew-muted');
+ const templateSources=h('div');
+ function updateTemplateRegions(){
+  const def=professionCatalog[templateProfession.value];
+  const row=def?.personalWorks[Number(templateWork.value)];
+  const examples=row&&templateWork.value!==''?starterExamplesForTitle(def.title).filter(x=>x.name===row.name&&x.unit===row.unit):[];
+  templateRegion.replaceChildren(h('option',{value:''},'Без цены'),...examples.map(x=>h('option',{value:x.id},x.region+' · '+x.rate+' ₽/'+x.unit)));
+  templateRegion.disabled=!examples.length;
+  templateSources.replaceChildren(...examples.map(x=>h('p',{class:'crew-muted'},x.region+' · '+x.date+' · '+x.note+' ',h('a',{href:x.url,target:'_blank',rel:'noopener noreferrer'},x.source))));
+ }
+ function updateTemplateWorks(){
+  const def=professionCatalog[templateProfession.value];
+  templateWork.replaceChildren(h('option',{value:''},'Выбери работу'),...(def?.personalWorks??[]).map((row,i)=>h('option',{value:i},row.name+' · '+row.unit)));
+  updateTemplateRegions();
+ }
+ templateProfession.onchange=updateTemplateWorks;templateWork.onchange=updateTemplateRegions;updateTemplateWorks();
+ const useTemplate=button(catalog.length?'Посмотреть ориентир':'Подставить в форму',()=>{
+  const def=professionCatalog[templateProfession.value],row=def?.personalWorks[Number(templateWork.value)];
+  if(!row||templateWork.value==='')return;
+  const example=starterExamplesForTitle(def.title).find(x=>x.id===templateRegion.value&&x.name===row.name&&x.unit===row.unit);
+  // Existing templates are references only once any company price exists.
+  // A single item is entered through the same explicitly confirmed editor.
+  if(catalog.length){templateNote.textContent=row.name+' · '+row.unit+(example?' · '+example.region+' · '+example.rate+' ₽/'+row.unit:' · цена по договорённости')+'. Сверь с текущим прайсом перед добавлением.';return;}
+  kind.value=row.name;unit.value=row.unit;rate.value=example?String(example.rate):'';category.value=def.title;
+  templateNote.textContent='Заполнены поля новой работы. Проверь и нажми «Добавить работу», если хочешь её сохранить.';
+ },'quiet');
+ const template=h('details',{},h('summary',{},'Библиотека профессий и ориентиры'),templateNote,label('Профессия',templateProfession),label('Работа',templateWork),label('Региональная справочная цена (не средняя)',templateRegion),templateSources,useTemplate);
  const add=fieldForm(o,[label('Название работы',kind),h('div',{class:'field-row'},label('Единица измерения',unit),label('Расценка, ₽ за единицу',rate)),label('Категория (необязательно)',category),
   h('p',{id:'v3-price-help',class:'crew-muted'},'Оставь цену пустой, если она ещё не согласована. Ноль — согласованная нулевая расценка.')],
   'Добавить работу',async()=>{
@@ -267,7 +299,7 @@ function catalog(o){
  };
  catFilter.onchange=draw;draw();
  return h('section',{class:'v3-panel'},caption('Прайс компании'),button('Обновить',()=>refresh(),'quiet'),p('Новые расценки действуют только на новые работы. Исторические записи и личные ставки не меняются.'),
-  leader?h('details',{},h('summary',{},'Новая работа'),add):null,label('Категория',catFilter),cards);
+  leader?h('details',{},h('summary',{},'Новая работа'),template,add):null,label('Категория',catFilter),cards);
 }
 function finance(o){
  const {h,p,caption,button,label,act,action,ctx,state,company,finance,rpc,switchView,refresh}=o;

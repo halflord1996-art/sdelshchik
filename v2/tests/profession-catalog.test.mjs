@@ -22,7 +22,8 @@ test('all 20 legacy professions and exact crew labels remain stable',()=>{
  const crew=crewDirections();
  assert.ok(legacyIds.every(x=>Object.hasOwn(professionCatalog,x)));
  // The old names are sold/accounted work identifiers. Changing any of them needs a deliberate migration.
- const legacy=Object.fromEntries(legacyIds.map(id=>[id,crew[id]]));
+ const counts=[11,14,13,11,13,6,5,4,5,4,5,5,4,4,4,3,4,3,3,5];
+ const legacy=Object.fromEntries(legacyIds.map((id,i)=>[id,{...crew[id],kinds:crew[id].kinds.slice(0,counts[i])}]));
  assert.equal(createHash('sha256').update(JSON.stringify(legacy)).digest('hex'),'9a33d72df34caa0b85eead283b393bc4e2f3a4b74d868f09071e0b22b7792ca4');
  for(const id of ['doors','electric','plumbing','painting','tile']) assert.ok(professionCatalog[id].personalWorks.length>5);
 });

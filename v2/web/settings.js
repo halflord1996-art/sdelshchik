@@ -72,7 +72,7 @@ function infoGroup(path) {
     element('p', 'В компании: открой персональное приглашение руководителя. Заработок считается по согласованному общему прайсу. Не передавай ссылку восстановления другим людям.'),
     element('p', 'Без интернета: сохраняй черновики на этом устройстве. Серверное начисление подтверждается отдельно при наличии связи.'));
   const model = element('div', '', { class: 'sdel-settings-version' });
-  model.append(element('strong', 'Сдельщик 3.1 · тестовая версия'),
+  model.append(element('strong', 'Сдельщик '+(document.querySelector('meta[name="sdel-build-version"]')?.content==='3.2'?'3.2':'3.1')+' · тестовая версия'),
     element('p', 'Язык: русский (другие языки будут добавлены позднее).', { 'data-settings-language': 'ru' }));
   return group('Помощь и версия', instructions,
      link('Помочь улучшить приложение', './feedback.html' + (path === 'team' ? '?from=crew' : '')), model);

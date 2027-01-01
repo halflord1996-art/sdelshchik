@@ -40,7 +40,7 @@ with TemporaryDirectory() as tmp:
             expect(first.locator('input')).to_have_value('')
             first.locator('input').fill('875');first.locator('input').press('Tab')
             removed=p.locator('#rateRows .entry').filter(has_text='Полуторка')
-            removed.get_by_role('button',name='×',exact=True).click()
+            removed.get_by_role('button',name='Удалить: Полуторка',exact=True).click()
             expect(removed).to_have_count(0)
             p.get_by_text('Добавить из шаблона профессии',exact=True).click()
             p.locator('#templateRateSelect').select_option(label='Полуторка · шт.')

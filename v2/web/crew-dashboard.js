@@ -1,3 +1,4 @@
+import {companyEstimatePrices,openEarningsEstimate} from './earnings-estimate.js';
 import {captureQuote,quotedShare,priceConflict} from './report-quote.js';
 import {directions} from './directions.js';
 import {defaultRate,parseRate,priceText,publicKind} from './ledger.js';
@@ -101,9 +102,11 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  const objectFilters=new Map();
  const statisticsEnabled=()=>['test-v31','production-v31'].includes(document.querySelector?.('meta[name="sdel-release"]')?.content);
  let statisticsFilter=newStatisticsFilter();
+ let estimate=null;
+ const closeEstimate=()=>{estimate?.close();estimate=null;};
  let drafts=[],vault=null,vaultDialog=null,vaultPending=0,vaultProblem='',needsOnlineCheck=false,verifiedContext=false;
  function retireVault(){const prior=vault;drafts=[];vault=null;vaultDialog?.close();vaultDialog=null;vaultPending=0;vaultProblem='';return prior?prior.flush().then(()=>true,()=>false).finally(()=>prior.lock()):Promise.resolve(true);}
- function lockCompanyData(){retireVault();verifiedContext=false;state=null;company=null;finance=null;notifications=null;editor=null;draft=null;lastSync=null;}
+ function lockCompanyData(){closeEstimate();retireVault();verifiedContext=false;state=null;company=null;finance=null;notifications=null;editor=null;draft=null;lastSync=null;}
  const offline=()=>offlineV31&&navigator.onLine===false;
  const expired=()=>offlineV31&&(!ctx?.expiresAt||Date.now()>=ctx.expiresAt*1000);
  function localRead(type){return offlineV31?vault?.read(type)??null:read(storage(type));}
@@ -187,6 +190,14 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  const actorReports=()=>asArray(state?.reports).filter(r=>r.owner_id===myId()||asArray(r.participants).some(x=>x.user_id===myId())).sort((a,b)=>b.work_date.localeCompare(a.work_date));
  const unread=()=>asArray(state?.notifications).filter(n=>!n.read_at).length+(v3?Number(notifications?.unread??asArray(notifications?.notifications).filter(n=>!n.read_at).length):0);
  const catalog=()=>asArray(company?.catalog).filter(i=>i.active!==false);
+ function showEstimate(){
+  const here=ctx;
+  if(!here||!verifiedContext||!state||!company||company.enabled===false||expired())return;
+  closeEstimate();
+  const authorized=()=>!!ctx&&ctx.id===here.id&&ctx.user===here.user&&ctx.role===here.role&&verifiedContext&&!!state&&!!company&&company.enabled!==false&&!expired()&&mount.closest('[hidden]')===null;
+  const sourceCatalog=company.catalog,prices=companyEstimatePrices(catalog()),signature=JSON.stringify(prices);
+  estimate=openEarningsEstimate(prices,{authorized,stale:()=>offline()||needsOnlineCheck||!!syncProblem||(company.catalog!==sourceCatalog&&JSON.stringify(companyEstimatePrices(catalog()))!==signature),source:'Прайс текущей компании'});
+ }
  const catalogRate=(kind,unit)=>catalog().find(i=>i.kind===kind?.trim()&&i.unit===unit?.trim())?.rate_kopecks??null;
  const ownAccrual=id=>asArray(finance?.accruals).find(a=>a.report_id===id&&a.user_id===myId());
  const companyAccrual=id=>asArray(finance?.accruals).find(a=>a.report_id===id);
@@ -202,6 +213,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  function rateLine(r,item){const rate=visibleRate(r,item);return rate===undefined?null:rate==null?'Расценка не задана':amountText(rate)+' за ед. · Сумма позиции: '+amountText(Math.round(Number(rate)*Number(item.quantity)));}
  const focus=()=>content.querySelector('h2')?.focus({preventScroll:true});
  const switchView=async(next,object=null)=>{
+  closeEstimate();
   if(view==='editor'&&editor?.mode==='create'){
    if(offlineV31){const current=editor,identity=ctx;
     if(!await persistDraft()){say('Черновик не сохранён. Не закрывай страницу.');return;}
@@ -213,7 +225,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  };
  function refreshChrome(){
   const bell=button('🔔'+(unread()?' '+unread():''),()=>switchView('notifications'),'crew-bell',{'aria-label':'Уведомления'+(unread()?': '+unread():'')});
-  head.replaceChildren(h('div',{},h('strong',{},ctx?.name??'Бригада'),p(isLead()?'Руководитель':'Мастер')),bell,button(offlineV31?'⚙ Настройки':'Профиль',back,'quiet',offlineV31?{'aria-label':'Настройки'}:{}));
+  head.replaceChildren(h('div',{},h('strong',{},ctx?.name??'Бригада'),p(isLead()?'Руководитель':'Мастер')),bell,button(offlineV31?'⚙ Настройки':'Профиль',()=>{closeEstimate();back();},'quiet',offlineV31?{'aria-label':'Настройки'}:{}));
   const sections=v3?(isLead()?[[ 'leader-home','Главная'],['objects','Объекты'],['crew','Мастера'],['catalog','Прайс'],['finance','Финансы']]:[['home','Главная'],['objects','Объекты'],['history','История'],['catalog','Прайс'],['finance','Финансы']]):[['home','Главная'],['objects','Объекты'],['history','История'],['crew','Бригада']];
   nav.className='crew-bottom'+(v3?' crew-bottom-v3':'');
   nav.replaceChildren(...sections.map(([key,title])=>button(title,()=>switchView(key),'',{'aria-current':(view===key||(key==='objects'&&view==='object'))?'page':'false'})));
@@ -246,7 +258,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    }
    state=next;company=nextCompany??null;finance=nextFinance??null;notifications=nextNotifications??null;
    lastSync=new Date();loading=false;syncProblem='';needsOnlineCheck=false;
-   if(next?.my_role&&ctx.role!==next.my_role)ctx={...ctx,role:next.my_role};
+   if(next?.my_role&&ctx.role!==next.my_role){closeEstimate();ctx={...ctx,role:next.my_role};}
    if(linkedObject){const linked=pickObject(linkedObject);const id=mergedTarget(linkedObject)??linked?.merged_into??linked?.id;if(id&&pickObject(id)){view='object';activeObject=id;}else say('Этот объект недоступен для текущего аккаунта.');linkedObject=null;}
    if(view!=='editor'&&(!quiet||changed))paint();else if(changed)refreshChrome();
    paintSync();return true;
@@ -268,15 +280,15 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
   const first=!ctx||ctx.id!==next.id||ctx.user!==next.user;
   ctx=next;
   if(!first){if(next.initialView)switchView(next.initialView);else refresh({quiet:true});return;}
-  if(first){statisticsFilter=newStatisticsFilter();++refreshId;if(offlineV31){retireVault();verifiedContext=false;needsOnlineCheck=false;}state=null;company=null;finance=null;notifications=null;linkedObject=next.object??null;view=next.initialView??(v3&&next.role==='lead'?'leader-home':'home');activeObject=null;editor=null;historyDay=null;objectFilters.clear();lastSync=null;loading=true;syncProblem='';dirty=false;draft=offlineV31?null:read(storage('draft'));say();}
+  if(first){closeEstimate();statisticsFilter=newStatisticsFilter();++refreshId;if(offlineV31){retireVault();verifiedContext=false;needsOnlineCheck=false;}state=null;company=null;finance=null;notifications=null;linkedObject=next.object??null;view=next.initialView??(v3&&next.role==='lead'?'leader-home':'home');activeObject=null;editor=null;historyDay=null;objectFilters.clear();lastSync=null;loading=true;syncProblem='';dirty=false;draft=offlineV31?null:read(storage('draft'));say();}
   paint();void refresh();
  }
- function leave(){statisticsFilter=newStatisticsFilter();++refreshId;let pending=Promise.resolve(true);if(offlineV31){pending=retireVault();verifiedContext=false;needsOnlineCheck=false;}ctx=null;state=null;company=null;finance=null;notifications=null;draft=null;editor=null;linkedObject=null;lastSync=null;loading=false;syncProblem='';dirty=false;objectFilters.clear();say();syncStatus.textContent='';head.replaceChildren();content.replaceChildren();nav.replaceChildren();return pending;}
+ function leave(){closeEstimate();statisticsFilter=newStatisticsFilter();++refreshId;let pending=Promise.resolve(true);if(offlineV31){pending=retireVault();verifiedContext=false;needsOnlineCheck=false;}ctx=null;state=null;company=null;finance=null;notifications=null;draft=null;editor=null;linkedObject=null;lastSync=null;loading=false;syncProblem='';dirty=false;objectFilters.clear();say();syncStatus.textContent='';head.replaceChildren();content.replaceChildren();nav.replaceChildren();return pending;}
  function paint(){
   dirty=false;refreshChrome();paintSync();
   if(!state){content.replaceChildren(h('section',{},caption(view==='history'?'Корпоративный журнал':'Бригада'),p(loading?'Загружаю данные компании…':'Данные компании не загружены. Обнови данные, чтобы продолжить.'),loading?null:button('Обновить',()=>refresh())));return;}
   if(v3&&company?.enabled===false){content.replaceChildren(companyActivationView());return;}
-  const admin=()=>{const here=ctx;return v3LeaderView({view,ctx,state,company,finance,notifications,h,p,caption,button,label,action,act,rpc,refresh,say,switchView,reportCard,amountText,dayText,manage,exportCompany:()=>exportHistory(true),paymentNamespace:namespace,paymentCurrent:()=>ctx?.id===here.id&&ctx?.user===here.user&&ctx?.role==='lead'&&verifiedContext&&!expired()&&navigator.onLine!==false});};
+  const admin=()=>{const here=ctx;return v3LeaderView({view,ctx,state,company,finance,notifications,h,p,caption,button,label,action,act,rpc,refresh,say,switchView,reportCard,amountText,dayText,manage,exportCompany:()=>exportHistory(true),showEstimate,paymentNamespace:namespace,paymentCurrent:()=>ctx?.id===here.id&&ctx?.user===here.user&&ctx?.role==='lead'&&verifiedContext&&!expired()&&navigator.onLine!==false});};
   const routes={home:homeView,'leader-home':isLead()?admin:homeView,objects:objectsView,object:objectView,history:historyView,crew:v3&&isLead()?admin:crewView,catalog:v3&&isLead()?admin:masterCatalogView,finance:admin,statistics:statisticsView,drafts:draftsView,notifications:notificationView,editor:editorView,report:reportView};
   content.replaceChildren(routes[view]());
  }
@@ -318,6 +330,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
    v3&&own?p('Осталось получить: '+amountText(Math.max(0,Number(own.balance_kopecks)))+' · Выплачено: '+amountText(own.paid_kopecks)+' (за всё время)'+(Number(own.balance_kopecks)<0?' · Аванс: '+amountText(-Number(own.balance_kopecks)):'')):null,
    v3?p('Расчёт по прайсу компании. Вкладка «Финансы» показывает отдельно согласованные начисления и выплаты. Личные записи вне компании не входят.'):null,
    button(draft?'Продолжить черновик':'Добавить работы',()=>startEditor('create'),'primary crew-wide'),
+   v3?button('Прикинуть заработок',showEstimate,'quiet crew-wide'):null,
    offlineV31?button('Локальные черновики'+(drafts.length?' ('+drafts.length+')':''),()=>openDrafts(),'quiet'):null,
    h('div',{class:'crew-shortcuts'},button('Объекты',()=>switchView('objects')),button('Бригада',()=>switchView('crew'))),
    v3&&statisticsEnabled()&&!isLead()?button('Моя статистика',()=>switchView('statistics')):null,
@@ -1023,6 +1036,6 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  const onOffline=()=>{if(ctx){if(offlineV31)needsOnlineCheck=true;syncProblem='Нет интернета. Отображаются ранее загруженные данные.';if(expired()){lockCompanyData();paint();}else paintSync();}};
  window.addEventListener('focus',onFocus);window.addEventListener('online',onFocus);window.addEventListener('offline',onOffline);document.addEventListener('visibilitychange',onFocus);
  const timer=setInterval(onFocus,pollMs);
- return {enter,leave,showRecovery,exportFromSettings:()=>exportHistory(isLead()),disconnected:()=>{clearInterval(timer);window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus);window.removeEventListener('offline',onOffline);document.removeEventListener('visibilitychange',onFocus);}};
+ return {enter,leave,showRecovery,exportFromSettings:()=>exportHistory(isLead()),disconnected:()=>{closeEstimate();clearInterval(timer);window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus);window.removeEventListener('offline',onOffline);document.removeEventListener('visibilitychange',onFocus);}};
 
 }
