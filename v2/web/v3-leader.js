@@ -2,6 +2,7 @@
 // the backend remains the authority. No HTML injection or local financial ledger.
 import {priceText,publicKind} from './ledger.js';
 import {actorLabel,objectLabel} from './company-labels.js';
+import {paymentScope,submitProtectedPayment} from './payment-retry.js';
 
 const arr=x=>Array.isArray(x)?x:[];
 export const displayValue=(x,fallback='—')=>{
@@ -113,7 +114,7 @@ const scope=c=>String(c.user)+':'+String(c.id);
 
 // For an uncertain response retain the same key even across a same-tab reload.
 // Store only the operation digest/key, not the financial details.
-async function requestKey(ctx,operation,payload){
+async function requestKey(ctx,operation,payload,{existingOnly=false}={}){
  const raw=JSON.stringify([scope(ctx),operation,payload]);
  let digest=raw;
  try{
@@ -123,8 +124,8 @@ async function requestKey(ctx,operation,payload){
  const key='sdel-v3-request:'+digest;
  let value=retryKeys.get(key);
  if(!value&&digest!==raw){try{value=sessionStorage.getItem(key)||null;}catch{}}
- if(!value){value=crypto.randomUUID();retryKeys.set(key,value);if(digest!==raw)try{sessionStorage.setItem(key,value);}catch{}}
- return {value,done(){retryKeys.delete(key);if(digest!==raw)try{sessionStorage.removeItem(key);}catch{}}};
+ if(!value&&!existingOnly){value=crypto.randomUUID();retryKeys.set(key,value);if(digest!==raw)try{sessionStorage.setItem(key,value);}catch{}}
+ return {value:value??null,done(){if(retryKeys.get(key)===value)retryKeys.delete(key);if(digest!==raw)try{if(sessionStorage.getItem(key)===value)sessionStorage.removeItem(key);}catch{}}};
 }
 
 function fieldForm({h,label,act},fields,submitText,fn,success){
@@ -308,8 +309,21 @@ function finance(o){
      const user=who.value,date=paidOn.value;
      if(!user||!members.some(m=>m.user_id===user&&eligible(m))||!date||date>today())throw Error('Выбери мастера с доступным финансовым расчётом и корректную дату выплаты.');
      const args={p_crew:ctx.id,p_user:user,p_amount_kopecks:companyMoney(sum.value,{min:1,max:1_000_000_000_000}),p_paid_on:date,p_method:method.value,p_note:note.value.trim()};
-     const key=await requestKey(ctx,'payment',args);
-     await rpc('v3_register_payment',{...args,p_key:key.value},ctx.user);key.done();
+     if(o.protectedPayment){
+      // Existing sessionStorage key may predate this upgrade in the same tab.
+      // Do not create new legacy digests. The protected reservation saves only
+      // the opaque operation UUID and scope on this device.
+      const legacy=await requestKey(ctx,'payment',args,{existingOnly:true});
+      await submitProtectedPayment({
+       scope:paymentScope(o.paymentNamespace,ctx.user,ctx.id),legacyKey:legacy.value,isCurrent:o.paymentCurrent,
+       confirmRetry:()=>window.confirm('Предыдущая запись выплаты не получила подтверждённого ответа. Проверь историю. Продолжай только если введённые мастер, сумма, дата, способ и комментарий относятся к той же выплате. Повторить прежнюю отправку?'),
+       confirmConflict:()=>window.confirm('Сервер подтверждает, что прежний номер уже принадлежит сохранённой выплате с другими данными. Новая выплата не записана. Если ты уже проверил историю и прежняя операция учтена, отметь её завершённой. Иначе нажми «Отмена» и проверь историю.'),
+       send:key=>rpc('v3_register_payment',{...args,p_key:key},ctx.user),onResolved:legacy.done
+      });
+     }else{
+      const key=await requestKey(ctx,'payment',args);
+      await rpc('v3_register_payment',{...args,p_key:key.value},ctx.user);key.done();
+     }
      sum.value='';note.value='';payPreview();
     },'Выплата записана. Мастер получит уведомление.'));
   return payDetail;
