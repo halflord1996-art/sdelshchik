@@ -20,7 +20,7 @@ if(isAdmin){$('page-title').textContent='Отзывы о приложении';d
 async function setup(){
  let config;
  try{config=releaseConfig(__SDEL_RUNTIME_CONFIG__,location.href);}catch{return say('Обратная связь пока недоступна.');}
- const appVersion=['test-v31','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE)?'3.1':config.v3?'3.0':'2.0';
+ const appVersion=__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE==='test-v32'?'3.2':['test-v31','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE)?'3.1':config.v3?'3.0':'2.0';
  if(config.v3)$('feedback-release').textContent='Сдельщик '+appVersion+(config.production?'':' · Тест');
  if(!config.url||!config.key)return say('Обратная связь пока недоступна.');
  const client=createClient(config.url,config.key,{global:{fetch:authFetch(config.url,{deadlineMs:config.v3?30000:15000})},auth:{flowType:'pkce',autoRefreshToken:true,...config.authStorageKey&&{storageKey:config.authStorageKey}}});

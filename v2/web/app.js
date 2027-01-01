@@ -19,8 +19,8 @@ try{
 }catch(e){configError=e.message;}
 const {production,v3,url,key,callback,namespace,authStorageKey,captchaProvider,captchaSiteKey,guestPrefix=''}=config??{};
 const scopeKey=prefix=>guestPrefix+prefix;
-const personalVaultRequired=['test-v31','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE);
-const offlineV31=['test-v31','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE);
+const personalVaultRequired=['test-v31','test-v32','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE);
+const offlineV31=['test-v31','test-v32','production-v31'].includes(__SDEL_RUNTIME_CONFIG__.VITE_SDELSHCHIK_PROFILE);
 let actorExpiry=null, locallySignedOut=false;
 $('crew-release-label').textContent=production?(v3?'Компания':'Бригада'):v3?(offlineV31?('Тестовая версия '+(document.querySelector('meta[name="sdel-build-version"]')?.content==='3.2'?'3.2':'3.1')+' · Компания'):'Тестовая версия 3.0 · Компания'):'Тестовая версия · Бригада';
 const query=new URLSearchParams(location.search);

@@ -1,8 +1,8 @@
 // Installed only on the isolated 3.1 test path. Never process authentication URLs.
 (() => {
   const profile=document.querySelector('meta[name="sdel-release"]')?.content;
-  const scope=profile==='production-v31'?'/preview/':'/test-v31/';
-  if (!['test-v31','production-v31'].includes(profile)
+  const scope=profile==='test-v32'?'/test-v32/':profile==='production-v31'?'/preview/':'/test-v31/';
+  if (!['test-v31','test-v32','production-v31'].includes(profile)
       || ![scope, scope+'index.html', scope+'team.html'].includes(location.pathname)) return;
   const authRoute = !!(location.search || location.hash);
   const routineTeam = !location.hash && location.pathname === scope+'team.html'

@@ -100,7 +100,7 @@ export function setupCrewDashboard({mount,rpc,snapshot,back,manage,namespace,cal
  const head=h('div',{class:'crew-head'}),syncStatus=h('p',{class:'crew-muted','data-testid':'crew-sync-status'});
  let quietRefreshes=0,pendingActions=0,lastSync=null,loading=false,syncProblem='',dirty=false,exporting=false;
  const objectFilters=new Map();
- const statisticsEnabled=()=>['test-v31','production-v31'].includes(document.querySelector?.('meta[name="sdel-release"]')?.content);
+ const statisticsEnabled=()=>['test-v31','test-v32','production-v31'].includes(document.querySelector?.('meta[name="sdel-release"]')?.content);
  let statisticsFilter=newStatisticsFilter();
  let estimate=null;
  const closeEstimate=()=>{estimate?.close();estimate=null;};

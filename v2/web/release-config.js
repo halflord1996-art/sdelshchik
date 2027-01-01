@@ -1,6 +1,7 @@
 export const KNOWN_TEST_PROJECT = 'mfrlvfcizyzdasvlifde';
 export const KNOWN_PRODUCTION_PROJECT = 'qewjvqdjuqjwrxiemjie';
 export const PRODUCTION_SITE = 'https://sdelshchik.ru/preview/';
+export const TEST_V32_SITE = 'https://sdelshchik.ru/test-v32/';
 export const TEST_V31_SITE = 'https://sdelshchik.ru/test-v31/';
 export const TEST_V3_SITE = 'https://sdelshchik.ru/test-v3/';
 
@@ -65,13 +66,14 @@ function checkHCaptchaEntry(href,callback,profile){
 
 export function releaseConfig(env, href) {
  const profile=env.VITE_SDELSHCHIK_PROFILE?.trim()||'test';
- if(!['test','test-v3','test-v31','production','production-v3','production-v31'].includes(profile))throw Error('Неизвестный профиль приложения.');
- const prototype=profile==='test-v31';
- const v3=['test-v3','test-v31','production-v3','production-v31'].includes(profile);
+ if(!['test','test-v3','test-v31','test-v32','production','production-v3','production-v31'].includes(profile))throw Error('Неизвестный профиль приложения.');
+ const stand32=profile==='test-v32';
+ const prototype=profile==='test-v31'||stand32;
+ const v3=['test-v3','test-v31','test-v32','production-v3','production-v31'].includes(profile);
  const production=['production','production-v3','production-v31'].includes(profile);
  // A 3.1 build copied to a mirror or opened from a different URL must never
  // ask Auth to deliver links to that arbitrary origin. Other releases are unchanged.
- let callback=production?PRODUCTION_SITE:prototype?TEST_V31_SITE:new URL('./',href).href;
+ let callback=production?PRODUCTION_SITE:stand32?TEST_V32_SITE:prototype?TEST_V31_SITE:new URL('./',href).href;
  const url=(production?env.VITE_PRODUCTION_SUPABASE_URL:env.VITE_SUPABASE_URL)?.trim();
  const key=(production?env.VITE_PRODUCTION_SUPABASE_PUBLISHABLE_KEY:env.VITE_SUPABASE_PUBLISHABLE_KEY)?.trim();
  const turnstileSiteKey=trimKey(env.VITE_TURNSTILE_SITE_KEY);
@@ -80,12 +82,13 @@ export function releaseConfig(env, href) {
  const hcaptchaSiteKey=production?productionHCaptchaKey:testHCaptchaKey;
  const captchaProvider=hcaptchaSiteKey?'hcaptcha':'turnstile';
  const ref=projectRef(url);
+ if(stand32&&(!canonicalProject(url,KNOWN_TEST_PROJECT)||!key||!validPublicKey(key,KNOWN_TEST_PROJECT)||!validHCaptchaKey(testHCaptchaKey)||!knownTestKey(testHCaptchaKey)||turnstileSiteKey||productionHCaptchaKey))throw Error('Стенд 3.2 требует действующей hCaptcha и исключительно тестового Supabase.');
  if(productionHCaptchaKey&&(!production||profile!=='production-v31'||testHCaptchaKey||turnstileSiteKey||!validHCaptchaKey(productionHCaptchaKey)||knownTestKey(productionHCaptchaKey)||ref!==KNOWN_PRODUCTION_PROJECT||!canonicalProject(url,ref)||!key||!validPublicKey(key,ref)))
   throw Error('Рабочая hCaptcha разрешена только для 3.1, отдельного рабочего проекта и отдельного действительного ключа без Turnstile.');
  if(testHCaptchaKey&&(production||!v3||ref!==KNOWN_TEST_PROJECT||!canonicalProject(url,ref)||!key||!validPublicKey(key,ref)||turnstileSiteKey||productionHCaptchaKey||!validHCaptchaKey(testHCaptchaKey)))
   throw Error('Тестовая hCaptcha разрешена только для отдельного тестового проекта с действительным публичным ключом и без Turnstile.');
  if(hcaptchaSiteKey){
-  callback=production?PRODUCTION_SITE:prototype?TEST_V31_SITE:TEST_V3_SITE;
+  callback=production?PRODUCTION_SITE:stand32?TEST_V32_SITE:prototype?TEST_V31_SITE:TEST_V3_SITE;
   checkHCaptchaEntry(href,callback,profile);
  }
  if(prototype && (url||key||turnstileSiteKey) && (ref!==KNOWN_TEST_PROJECT||!(url===`https://${KNOWN_TEST_PROJECT}.supabase.co`||url===`https://${KNOWN_TEST_PROJECT}.supabase.co/`)||!key||!validPublicKey(key,ref)))throw Error('3.1 разрешено подключение только к изолированному тестовому Supabase.');
@@ -109,7 +112,7 @@ export function releaseConfig(env, href) {
   authStorageKey=namespace+':auth';
   guestPrefix=namespace+':';
  }else if(v3){
-  namespace=(prototype?'sdelshchik-test-v31:':'sdelshchik-test-v3:')+(ref??'unconfigured');
+  namespace=(stand32?'sdelshchik-test-v32:':prototype?'sdelshchik-test-v31:':'sdelshchik-test-v3:')+(ref??'unconfigured');
   authStorageKey=namespace+':auth';
   guestPrefix=namespace+':';
  }else if(ref===KNOWN_TEST_PROJECT){
